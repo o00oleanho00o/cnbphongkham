@@ -143,3 +143,7 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-comparison th { background:#edf5fa;font-weight:600; }
 .cnb-comparison thead th { min-width:120px; }
 .cnb-comparison tbody th { width:36%; }
+.cnb-report-metrics { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0; }
+.cnb-report-metrics > div { padding:12px;border:1px solid #dce7ef;border-radius:10px;background:#f6f9fc;min-width:0; }
+.cnb-report-metrics dt { font-size:13px; }
+.cnb-report-metrics dd { margin:8px 0 0;font-size:24px;font-weight:700; }

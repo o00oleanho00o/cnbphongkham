@@ -42,3 +42,9 @@ type = "boolean"
 title = "Private scheduled reminders"
 description = "Explicit owner requests only. Web copy or verified private Zalo; no group/staff destination."
 default = false
+
+[user_config.report_generation_enabled]
+type = "boolean"
+title = "Explicit private report requests"
+description = "Creates a private Web copy only when the owner explicitly requests a report. No group or staff sending."
+default = false

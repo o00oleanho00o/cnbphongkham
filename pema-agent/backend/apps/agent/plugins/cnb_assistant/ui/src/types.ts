@@ -1,5 +1,6 @@
 export const BASE = "/v1/plugins/cnb_assistant";
-export interface Project {id: string; title: string; customer: string; status: string; revision: number; retention_days: number | null}
+export interface Project {id: string; title: string; customer: string; status: string; revision: number; retention_days: number | null;timezone?:string}
+export interface ReportRef {id:string;project_id:string;revision:number;label:string;project_title?:string}
 export interface Counts {projects: number; pending_events: number; open_tasks: number; inbox: number}
 export interface Source {id: string; title: string; format: string; content_hash: string; revision: number; line_count?:number; chunk_count?:number; character_count?:number; indexed_at?:string|null}
 export interface Preview extends Source {lines: {line: number; quote: string; speaker_status: string}[]; has_more: boolean; page: number;total_lines:number;character_count:number}

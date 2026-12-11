@@ -9,6 +9,8 @@ from sqlalchemy import text
 
 from .chat import OwnerChat
 from .domain import CnbError
+from .report_intents import report_request
+from .reports import ReportService
 
 
 class OwnerConversations:
@@ -56,7 +58,7 @@ class OwnerConversations:
     async def turns(self, actor, project, sid):
         session = await self._session(actor, project, sid)
         turns = await self.plugin._all(
-            """SELECT * FROM (SELECT id,question,answer,status,created_at,citations FROM agent_rt.cnb_chat_turn
+            """SELECT * FROM (SELECT id,question,answer,status,created_at,citations,report_refs FROM agent_rt.cnb_chat_turn
           WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id ORDER BY created_at DESC,id DESC LIMIT 200) recent ORDER BY created_at,id""",
             {"id": sid},
         )
@@ -76,22 +78,37 @@ class OwnerConversations:
                 raise CnbError(409, "Chat đang xử lý câu trước. Vui lòng chờ.")
             try:
                 prior = await self.plugin._all(
-                    "SELECT id,answer,status,question,citations FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
+                    "SELECT id,answer,status,question,citations,report_refs FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
                     {"id": sid, "request": request_id},
                 )
                 if prior:
                     if prior[0]["question"] != message:
                         raise CnbError(409, "Mã yêu cầu đã dùng cho nội dung khác.")
                     if prior[0]["status"] == "completed":
+                        await ReportService(self.plugin).verify_refs(actor, prior[0]["report_refs"])
                         return {
                             "text": prior[0]["answer"],
                             "citations": prior[0]["citations"],
+                            "report_refs": prior[0]["report_refs"],
                             "duplicate": True,
                         }
                     raise CnbError(
                         409, "Yêu cầu trước chưa hoàn tất. Kiểm tra lịch sử và gửi lại bằng lượt mới."
                     )
                 history = (await self.turns(actor, project, sid))["turns"][-8:]
+                eligible_history = []
+                inherited_reports = []
+                for item in history:
+                    if item["status"] != "completed" or (report_request(message) and item["report_refs"]):
+                        continue
+                    try:
+                        await ReportService(self.plugin).verify_refs(actor, item["report_refs"])
+                    except CnbError:
+                        continue
+                    eligible_history.append(item)
+                    inherited_reports.extend(
+                        ref for ref in item["report_refs"] if ref not in inherited_reports
+                    )
                 tid = uuid.uuid4().hex
                 async with self.plugin.db.engine.begin() as conn:
                     await conn.execute(
@@ -108,11 +125,13 @@ class OwnerConversations:
                         allow_actions=allow_actions,
                         model=model,
                         history=[
-                            {"question": t["question"], "answer": t["answer"]}
-                            for t in history
-                            if t["status"] == "completed"
+                            {"question": t["question"], "answer": t["answer"]} for t in eligible_history
                         ],
                     )
+                    result["report_refs"] = inherited_reports + [
+                        r for r in result.get("report_refs", []) if r not in inherited_reports
+                    ]
+                    await self._save(actor, sid, tid, message, result)
                 except BaseException:
                     async with self.plugin.db.engine.begin() as conn:
                         await conn.execute(
@@ -122,26 +141,6 @@ class OwnerConversations:
                             {**self.scope, "id": tid},
                         )
                     raise
-                async with self.plugin.db.engine.begin() as conn:
-                    saved = await conn.execute(
-                        text(
-                            "UPDATE agent_rt.cnb_chat_turn SET answer=:answer,citations=CAST(:citations AS jsonb),status='completed' WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='running'"
-                        ),
-                        {
-                            **self.scope,
-                            "id": tid,
-                            "answer": result["text"],
-                            "citations": json.dumps(result.get("citations", [])),
-                        },
-                    )
-                    if saved.rowcount != 1:
-                        raise CnbError(409, "Nguồn đã bị xóa trong lúc chat. Câu trả lời không được lưu.")
-                    await conn.execute(
-                        text(
-                            "UPDATE agent_rt.cnb_chat_session SET title=CASE WHEN title='Cuộc trò chuyện mới' THEN :title ELSE title END,updated_at=now() WHERE tenant_id=:tenant AND agent=:agent AND id=:id"
-                        ),
-                        {**self.scope, "id": sid, "title": message[:80]},
-                    )
                 return {
                     **result,
                     "session_id": sid,
@@ -152,3 +151,29 @@ class OwnerConversations:
                 await guard.execute(
                     text("SELECT pg_advisory_unlock(hashtext(:key))"), {"key": f"{self.plugin.tenant}:{sid}"}
                 )
+
+    async def _save(self, actor, sid, tid, message, result):
+        async with self.plugin.db.engine.begin() as conn:
+            await ReportService(self.plugin).verify_refs(
+                actor, result.get("report_refs", []), conn=conn, lock=True
+            )
+            saved = await conn.execute(
+                text("""UPDATE agent_rt.cnb_chat_turn SET answer=:answer,
+              citations=CAST(:citations AS jsonb),report_refs=CAST(:reports AS jsonb),status='completed'
+              WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='running'"""),
+                {
+                    **self.scope,
+                    "id": tid,
+                    "answer": result["text"],
+                    "citations": json.dumps(result.get("citations", [])),
+                    "reports": json.dumps(result.get("report_refs", [])),
+                },
+            )
+            if saved.rowcount != 1:
+                raise CnbError(409, "Nguồn đã bị xóa trong lúc chat. Câu trả lời không được lưu.")
+            await conn.execute(
+                text("""UPDATE agent_rt.cnb_chat_session
+              SET title=CASE WHEN title='Cuộc trò chuyện mới' THEN :title ELSE title END,updated_at=now()
+              WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                {**self.scope, "id": sid, "title": message[:80]},
+            )

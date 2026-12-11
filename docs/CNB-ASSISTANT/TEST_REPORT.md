@@ -260,3 +260,35 @@ Main Web đã mở được Reports mới và đếm đúng dữ liệu hiện c
 Full134/134PASS81.139s, Ruff F/I và finalbuild PASS. Synthetic DM comparison dùng actual signed ingress/DB/worker/OpenAI SSE protocol/USER route với external model và Zalo giả lập; replay không tăng3modelcalls/1send, scope_checked=true và2refs persisted. Browser so sánh/drilldown/report invalidation và5viewports đã kiểm ở fixture riêng. Fixture đã teardown đủ5containers/3volumes/network; không còn browser/test process chờ dọn.
 
 Next: làm report artifact dễ đọc và đúng kỳ hoạt động trước khi gửi qua DM; rồi bounded publication từ DM sang nhóm đã chọn, theo dõi/hỏi người cụ thể bằng case có expiry/budget. Giữ group/private boundary, explicit audience review và unknown không retry. Recurring digest, research opt-in, full retention/backup/restore vẫn là gate mở. Không gọi toàn bộ sản phẩm complete. Heartbeat44f0987f-4df6-4ba4-8c33-90be1a96bed9 tiếp tục, leaseowner zalo-integration-2010; không tạo worker/automation trùng. Commit/push integration branch sau checkpoint, không mergebase/forcepush.
+
+## Heartbeat đang làm báo cáo theo kỳ — 12/12/2026
+
+Main0014/2511081a healthy, không grant hoặc gửi Zalo thật. Tiếp tục cùng lease zalo-integration-2010. Đã xác nhận report cũ chỉ là snapshot có nhãn kỳ; đang triển khai report_periods.py dùng calendar/timezone server, tách hoạt động trong ngày/tuần/tháng khỏi backlog hiện tại, artifact có cấu trúc và nội dung Việt không opaque IDs. Draft0015 thêm artifact/report_refs và invalidation/redaction cho câu trả lời dẫn xuất từ report khi canonical input bị xóa. Chưa apply main.
+
+Đã đọc official Python zoneinfo và PostgreSQL range bounds (HTTP200); dùng ZoneInfo, tuần ISO thứ Hai→thứ Hai, cửa sổ[start,end) và cắt tại as_of, không thêm framework. UX skill tìm date/time formatting, áp dụng ngày địa phương rõ ràng. Backend đang viết; chưa gọi tests/build PASS. Next: period/security fixtures, UI reader/form, explicit private report tool + DM/Web references, full checks/UAT/teardown/commit rồi rollout nếu đạt. Không reset dirty work hoặc tạo worker khác.
+
+Checkpoint backend: focused report legacy5tests có1assertion cũ tìm mã reported_done trongbody. Body mới đã Việt hóa; đang đổi kiểm tra sang trạng thái canonical trongartifact. RuffF/I PASS. report_periods test mới đang thêm; chưa có finalfull/build. Main0014 không đổi, draft0015 chưaapply. Migration thêmartifact/refmetadata và xóa report-derived history trêncanonicalDELETE; task_change thêmtriggerinvalidation.
+
+Checkpoint kỳ báo cáo:18focused report/period tests PASS6.673s, gồm DST23/25giờ, ISOweek qua năm, leapmonth, exclusivebound và futuredeny; full147/backend+UIbuild đang thu kết quả. UIđã đổi sang chọn loại/ngày và reportreaderstructured, không rawIDs. Đang nối report tool chỉ khi có yêu cầu rõ và featureflag, refs vàoWeb/DM với recheckrevision. Quyết định privacy: report tạo từDM gắn origin_event_id/retention tin gốc; tạo lại trênWeb giữ bản độc lập. Dự thảo0015 đang bổ sung FKcascade và giữ kếtquảprovider_sent/unknown khiredact nội dung, không đổi lịch sử gửi thànhcanceled. Chưaapplymain, không livegrant/send.
+
+## Checkpoint báo cáo và câu hỏi AgentTest — 12/12/2026
+
+Đối chiếu trực tiếp code trong container main: identity_question nhận đúng câu hỏi giới thiệu user đã báo (có mention/dấu xuống dòng), nhánh trả persona công khai không gọi model. Lỗi lúc22:25 thuộc bản trước hotfix; checkpoint live22:38 và00:44 đã có câu giới thiệu đúng. Không gửi thêm tin live, không cấp quyền DM. Main vẫn0014, imagea65b0674.
+
+Báo cáo WIP: focused20report tests PASS16.788s, initial Docker/TS/Vite build PASS. Đã nối tool có featureflag + yêu cầu hiện tại rõ, Web/DM receipts và history provenance, recheck trước lưu/gửi; origin FK/retention DM và Web promotion độc lập. Thêm tests cho outcome preservation và intent guards sau focused run; full suite/finalbuild đang chạy, chưa claimPASS. Fixture cnb-report-ui-check đang khởi tạo riêng, fake provider/Model, không thể liên hệ Zalo thật. Không apply0015main hoặc push WIP.
+## Báo cáo theo kỳ: kiểm chứng chức năng — 12/12/2026
+
+Full158/158 PASS106.997s, Ruff F/I và Docker/TypeScript/Vite build PASS. Sau đó bổ sung hai biến thể yêu cầu báo cáo về “việc chưa hoàn thành/không có hạn” để không nhầm phủ định trạng thái với phủ định tạo bản lưu; full158cuối đang chạy. Không claim lượt cuối trước khi xong.
+
+Browser fixture1920×1080: chat→tạo weekly artifact thật→reload→mở receipt đúng dự án/phiên bản; tuần trước có0việc mới và3backlog; đổi task sangreported_done→receipt cũ lỗi rõ→tạo lại có1lượt báo xong,0xác nhận hoàn tất,3việc còn mở. Nămviewports1920×1080,1440×900,1280×720,1024×768,390×844 khôngdocumentoverflow; consoleerrors[] trước expectedHTTP404 của stale receipt. Đã sửa mởreport đặtfocus/cuộn nội dung; kiểm tra focused=true vàheading hiện trongviewport. Nhãn kỳinvalidated cần suy ra từperiod thay vì “Bản chụp cũ”; finalUIlabelbuild đang kiểm.
+
+Fixture lần đầu thiếu registryconnector nên callback401 và outbox giữ lại; không bỏqua auth. Provision đúngregistry trong stackdisposable, sync lại cùngsynthetic UID/grant rồi signed request vàoDB/worker. FakeSSE thêm3modelcalls(cnb_projects→cnb_generate_report→answer), tổng5kể cả2Webcalls; fakeprovider1USERdelivery, scope_checked=true/report_refs1. Replay giữ5calls/1send. Đây là protocolE2E với externalModel/Zalo giảlập, chưa phải liveZaloDM. Main vẫn0014,0DMgrants thật, khôngliveoutbound. Fixture cònchạy để finalsmoke/teardown.
+## Báo cáo riêng: sẵn sàng triển khai0015 — 12/12/2026
+
+Final full **158/158 PASS104.373s**, RuffF/I PASS, finalDocker/TypeScript/Vite buildPASS, image **74bfa43240a15f591b99da514b609287cd7a1aecb509607e2f599358378038b5**. Fulltrước158/158106.997s; focused20/2016.788s. Sau đó chỉ docs thayđổi, khôngthêm code chưa kiểm.
+
+Browser1920×1080 và bốnviewport khác đã kiểm khôngdocumentoverflow trong lượtđầu. Finalreader screenshot390 hiển thịmetrics xếpdọc; finalbatchedresize có1lượt390 đo vẫn1024do viewport chưa layout xong, không dùng mẫu đó làm bằngchứng390; ảnh390và lượtđầu đo375/390 là bằngchứng. Nhãn bảninvalidated đã giữ Tuần49/2026 thay vì gọi nhầm bảnchụpcũ, readerfocus/scrollđúng. Finalreloadconsoleerrors[], stale receiptHTTP404 là kếtquả mongđợi đã kiểm riêng. Tab18đã đóng, viewportreset.
+
+Fixture protocol cuối vẫn5modelcalls(2Web+3DM)/1USERsend sau replay; scope_checked=true và1report_ref. KhôngliveZalo/model trongcaseDM. Fixture **cnb-report-ui-check** đã teardown đủ4containers/3volumes/network, khôngđụngmain/Clinic. Main còn0014tại checkpoint này; bước kếtiếp commit→runner chỉ thêm0015→recreateassistant giữvolumes/phiên→health/Websmoke→pushintegration. KhôngtựbậtgrantDMthật, khôngmergebasereset/forcepush.
+
+Phần còn mở sau slice: DM-to-group có ownerreview đích/nội dung, boundedcase hỏi người cụ thể rồi báo chủ, digest địnhkỳ/researchopt-in, backup/restore/retentiongates. Khônggọi toàn bộ sảnphẩm complete. Recovery dùngcoordinator zalo-integration-2010 vàautomation hiệncó, khôngtạo workertrùng.

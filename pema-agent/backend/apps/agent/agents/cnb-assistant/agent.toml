@@ -32,3 +32,4 @@ background_intake_enabled = true
 group_replies_enabled = true
 owner_dm_enabled = true
 reminders_enabled = true
+report_generation_enabled = true

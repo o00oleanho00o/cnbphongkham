@@ -27,6 +27,7 @@ from cnb_assistant.routes import routes
 from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.tests.project_brief_cases import ProjectBriefCases
 from cnb_assistant.tests.reminder_cases import ReminderCases
+from cnb_assistant.tests.report_cases import ReportCases
 from cnb_assistant.work import WorkService
 from fastapi import FastAPI
 from psycopg import sql
@@ -39,7 +40,9 @@ from agentcore.channels import InboundMessage, ObservedMessage
 from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_call
 
 
-class Integration(OwnerDMCases,ReminderCases,ProjectBriefCases,unittest.IsolatedAsyncioTestCase):
+class Integration(
+    OwnerDMCases, ReminderCases, ProjectBriefCases, ReportCases, unittest.IsolatedAsyncioTestCase
+):
     @classmethod
     def setUpClass(cls) -> None:
         base = make_url(os.environ["AGENT_MIGRATION_DATABASE_URL"])
@@ -1430,7 +1433,8 @@ class Integration(OwnerDMCases,ReminderCases,ProjectBriefCases,unittest.Isolated
         refreshed = await service.generate(self.owner, self.project["id"], "daily:test")
         self.assertEqual(refreshed["id"], report["id"])
         body = await service.read(self.owner, self.project["id"], report["id"])
-        self.assertIn("reported_done", body["body"])
+        self.assertEqual(body["artifact"]["current"]["tasks"][0]["state"], "reported_done")
+        self.assertNotIn("reported_done", body["body"])
         self.assertEqual(body["revision"], 2)
 
     async def test_source_delete_clears_derived_report_body(self):
@@ -1485,14 +1489,17 @@ class Integration(OwnerDMCases,ReminderCases,ProjectBriefCases,unittest.Isolated
         self.assertEqual(len(response["actions"]), 1)
         self.assertEqual(response["external_messages_sent"], 0)
         tools = [t.name for t in model.requests[0].tools]
-        self.assertEqual(set(tools), {"cnb_search", "cnb_work", "cnb_read_source", "cnb_create_task", "cnb_project_brief"})
+        self.assertEqual(
+            set(tools), {"cnb_search", "cnb_work", "cnb_read_source", "cnb_create_task", "cnb_project_brief"}
+        )
         self.assertEqual((await self.plugin.tasks(self.owner))[0]["title"], "Explicit owner task")
 
     async def test_owner_chat_read_only_and_customer_gate(self):
         model = ScriptedModel([reply("Chưa có đủ nguồn.")])
         await OwnerChat(self.plugin).chat(self.owner, self.project["id"], "Cho biết công việc", model=model)
         self.assertEqual(
-            {t.name for t in model.requests[0].tools}, {"cnb_search", "cnb_work", "cnb_read_source", "cnb_project_brief"}
+            {t.name for t in model.requests[0].tools},
+            {"cnb_search", "cnb_work", "cnb_read_source", "cnb_project_brief"},
         )
         with self.assertRaises(CnbError):
             await OwnerChat(self.plugin).chat(

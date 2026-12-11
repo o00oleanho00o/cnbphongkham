@@ -23,7 +23,7 @@ Connector riêng có `STRICT_ADMISSION=true`. Web có menu **Tài khoản Zalo**
 
 Trong CNB, tạo project có retention policy rồi chọn Channels. Map bằng đúng account ID và thread ID; kênh thực tế là `zalo-<account-id>`. Mapping mới luôn giữ listen tắt. Owner duyệt listen trên mapping, sau đó dùng “Đồng bộ listen đã duyệt” ở tài khoản để gửi allowlist do server tính sang connector. Pause chặn tiếp nhận CNB ngay; cần đồng bộ lại để dừng capture tại connector. Project archived hoặc thiếu retention sẽ không được capture/derive work.
 
-People & Identity cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Owner identity yêu cầu checkbox xác nhận riêng; record không tạo tài khoản đăng nhập hoặc tự cấp outbound. Reports lưu riêng theo project/kỳ, tự vô hiệu hóa khi task/request/nguồn thay đổi và “Tạo lại” tăng revision. Background scheduler, publication và sending chưa triển khai.
+Con người cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Chỉ một hồ sơ chủ toàn workspace; xác minh nick không tự bật chat riêng. Báo cáo lưu riêng theo dự án/kỳ, tự vô hiệu hóa khi dữ liệu thay đổi và “Tạo lại” tăng phiên bản. Nhắc hẹn riêng và chat riêng cần quyền tương ứng; gửi từ chat riêng sang nhóm/nhân viên và báo cáo định kỳ tự động còn chưa có.
 
 Để bật dịch vụ Zalo sau khi assistant chạy:
 
@@ -39,7 +39,7 @@ Sau đăng nhập, mở menu **Nhóm Zalo & trả lời** → chọn tài khoả
 
 Để bật trả lời, owner nhập nội dung được phép chia sẻ với mọi thành viên nhóm, mỗi dòng một ý (tối đa 40 ý, 800 ký tự/ý), thời hạn 1–90 ngày và xác nhận quyền chia sẻ. Model chỉ chọn ý liên quan từ nội dung này; hệ thống gửi đúng dòng đã duyệt, không dùng lời văn tự sinh, memory riêng, lịch sử Web, công cụ hay dữ liệu project khác. Thiếu thông tin/model không sẵn sàng thì trả lời chưa có thông tin phù hợp. Đây là trả lời có giới hạn từ thông tin công khai cho nhóm, chưa phải truy vấn tự do toàn bộ Second Brain. Model cấu hình ở menu Model.
 
-Chỉ câu hỏi @ trợ lý trong nhóm đã duyệt mới vào reply queue; tin quan sát thông thường chỉ được tiếp nhận. Worker kiểm tra lại project/retention, revision, quyền chia sẻ/hết hạn và destination trước gửi. Tối đa một phản hồi mỗi 15 giây/nhóm, một phần tối đa 1000 ký tự, câu hỏi chờ quá 3 phút bị hủy. Connector ghi dedupe trước gọi provider. Kết quả không rõ không tự retry; **Kiểm tra kết quả** hiển thị pending/provider_sent/unknown/canceled; provider_sent chưa có nghĩa delivered/read. Tài khoản tạm dừng hoặc nhóm off ngăn gửi. Chưa hỗ trợ trả lời DM ở slice này; raw mapping DM cũ vẫn owner-only và không bật response. Không tự gửi giao việc, cam kết thương mại, nội dung KB riêng hoặc file.
+Chỉ câu hỏi @ trợ lý trong nhóm đã duyệt mới vào reply queue; tin quan sát thông thường chỉ được tiếp nhận. Worker kiểm tra lại project/retention, revision, quyền chia sẻ/hết hạn và destination trước gửi. Tối đa một phản hồi mỗi 15 giây/nhóm, một phần tối đa 1000 ký tự, câu hỏi chờ quá 3 phút bị hủy. Connector ghi dedupe trước gọi provider. Kết quả không rõ không tự retry; **Kiểm tra kết quả** hiển thị pending/provider_sent/unknown/canceled; provider_sent chưa có nghĩa delivered/read. Tài khoản tạm dừng hoặc nhóm off ngăn gửi. Hỏi “bạn là ai” dùng tên/vai trò công khai của trợ lý, không cần duyệt tri thức. Chat riêng có luồng xác minh/cấp quyền riêng ở hướng dẫn bên dưới. Không tự gửi giao việc, cam kết thương mại, nội dung KB riêng hoặc file.
 
 Test integration (database tạm tự tạo/xóa, chỉ trong instance CNB):
 
@@ -56,9 +56,9 @@ LAN: đặt CNB_BIND_HOST=0.0.0.0 trong .env rồi recreate assistant. Truy cậ
 
 Mở **Thiết lập trợ lý** từ menu trái: nhập tên/vai trò/cách xưng hô/bối cảnh riêng và tên/vai trò/giọng điệu trợ lý, rồi **Lưu thiết lập chung**. Đây là một hồ sơ toàn workspace, không cần chọn project. Hồ sơ được dùng cho chat riêng trên Web; trả lời nhóm hiện vẫn lấy nguyên văn nội dung được duyệt, chưa áp dụng persona riêng cho nhóm.
 
-Mở **Con người** → chọn tài khoản trợ lý → **Lấy danh bạ Zalo**, hoặc tải nhóm rồi **Tải thành viên nhóm** → chọn đúng nick của bạn → tạo/chọn hồ sơ → tick **Đây là tài khoản của tôi** và xác nhận đã kiểm tra UID → **Xác nhận liên kết danh tính**. Tất cả nick owner phải cùng một hồ sơ chủ; không tạo chủ theo từng project. Thu hồi nick gỡ quyền nick đó, không xóa person chủ. Chưa có quy trình chuyển chủ sang người khác. Việc link UID chưa tự bật trả lời DM; luồng DM đang triển khai.
+Mở **Con người** → chọn tài khoản trợ lý → **Lấy danh bạ Zalo**, hoặc tải nhóm rồi **Tải thành viên nhóm** → chọn đúng nick của bạn → tạo/chọn hồ sơ → tick **Đây là tài khoản của tôi** và xác nhận đã kiểm tra UID → **Xác nhận liên kết danh tính**. Tất cả nick owner phải cùng một hồ sơ chủ; không tạo chủ theo từng project. Thu hồi nick gỡ quyền nick đó, không xóa person chủ. Chưa có quy trình chuyển chủ sang người khác. Việc link UID chưa tự bật trả lời DM; cần bật tại **Thiết lập trợ lý → Chat riêng Zalo với bạn**.
 
-Tri thức về dự án: chọn project → **Tài liệu** → nhập TXT/Markdown hoặc dán → lưu → chọn dòng gốc → xác nhận tri thức. Thông tin riêng không tự được chia sẻ ra nhóm. AI Chat lưu lịch sử riêng theo owner và project; menu Model cần cấu hình provider thật.
+Tri thức về dự án: chọn dự án → **Tài liệu** → nhập TXT/Markdown hoặc dán → lưu. Chat riêng tra cứu được ngay, không cần duyệt từng dòng. Chỉ chọn đoạn và xác nhận khi muốn lưu ý chính thành tri thức đã chốt. Thông tin riêng không tự được chia sẻ ra nhóm. AI Chat lưu lịch sử riêng theo chủ và dự án; menu Model cần cấu hình provider thật.
 
 
 ### Tài liệu dài và xác nhận tri thức
@@ -114,3 +114,13 @@ AI Chat trên Web có thể hỏi “Tình hình dự án đang mở thế nào?
 Bảng là ảnh chụp hiện tại, không tính phần trăm tiến độ hoặc hoạt động phát sinh trong tuần. Bản chụp báo cáo cũ vẫn dùng tên kỳ làm nhãn; lọc hoạt động tuần/tháng và gửi report artifact/digest qua DM chưa triển khai. Dữ liệu đổi thì tạo lại bản chụp. Nếu project đổi scope/archive trong lúc trả lời, pending bị chặn; history cũ chưa đủ provenance không được đưa lại vào model. Tin đã gửi trên Zalo không thu hồi.
 
 Dùng các lệnh build→migration runner→recreate assistant ở mục trên để nâng cấp. Runner chỉ apply0014 một lần sau0013; không chạy SQL cũ thủ công, giữ phiên Zalo/volumes. Trạng thái plugin đang tải hiển thị riêng với lỗi tải hoặc trang không tồn tại. Màn nhỏ có nút Menu để mở điều hướng. Xem TEST_REPORT/E2E_CASES cho bằng chứng synthetic và giới hạn live.
+
+### Báo cáo riêng theo kỳ (migration0015)
+
+Chọn dự án → **Báo cáo** → chọn hiện trạng/ngày/tuần/tháng và ngày nằm trong kỳ → **Tạo báo cáo**. Tuần từ thứ Hai đến hết Chủ nhật theo múi giờ dự án. Hoạt động trong kỳ lấy nhật ký tạo việc/yêu cầu và đổi trạng thái; việc còn tồn là tình hình tại lúc tạo, có thể có từ trước kỳ. Báo xong vẫn chờ chủ xác nhận, không suy ra phần trăm tiến độ hoặc lịch sử Zalo đầy đủ. Bản văn bản có thể chọn và sao chép trên HTTP LAN.
+
+Trong AI Chat, nói `Tạo báo cáo tuần này cho dự án đang mở`. Khi được cấu hình Model, trợ lý tạo bản riêng và hiện **Mở bản lưu**; nút mở đúng dự án/phiên bản, kể cả sau tải lại. Trong chat Zalo riêng đã cấp quyền, nói `Tổng hợp báo cáo tuần này cho dự án …`; tên dự án chưa rõ cần làm rõ. Phản hồi có số liệu và chỉ dẫn mở **CNB Assistant → chọn dự án → Báo cáo**. Không gửi sang nhóm/nhân viên. Hỏi giải thích, ví dụ, trích dẫn hoặc phủ định không cấp công cụ tạo báo cáo.
+
+Báo cáo tạo từ tin riêng Zalo xóa theo thời hạn lưu tin gốc. Đọc trên Web không đổi thời hạn; **Tạo lại với dữ liệu hiện tại** trên Web giữ bản độc lập. Bản Web độc lập không trở thành phụ thuộc tin DM khi hỏi lại. Xóa nguồn gốc/công việc vẫn vô hiệu hóa bản báo cáo và ẩn câu trả lời dẫn xuất; không khôi phục nội dung đã xóa. Bản cũ hết hiệu lực hoặc khác phiên bản sẽ yêu cầu tạo/mở bản mới. Có cache5phút; nút Tạo lại luôn tính lại.
+
+Sau build, chạy migration runner rồi recreate assistant, giữ volumes/phiên. Runner chỉ thêm0015 sau0014. `report_generation_enabled` mặc định tắt ở plugin tổng quát, bật ở dedicated CNB profile; giới hạn tạo bản riêng từ yêu cầu rõ, không cho tool gửi ra ngoài.

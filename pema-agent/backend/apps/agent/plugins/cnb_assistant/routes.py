@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -170,7 +171,11 @@ class SavedChatBody(ChatBody):
 
 
 class ReportBody(Body):
-    period: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9:._-]+$")
+    period: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9:._-]+$")
+    kind: Literal["snapshot", "daily", "weekly", "monthly"] | None = None
+    anchor_date: date | None = None
+    previous: bool = False
+    refresh: bool = False
 
 
 class PersonBody(Body):
@@ -471,15 +476,15 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.post("/projects/{project_id}/reports", status_code=201)
     async def make_report(project_id: str, body: ReportBody, request: Request):
-        return await guarded(report_service.generate(actor(request, project_id), project_id, body.period))
+        return await guarded(report_service.generate(actor(request, project_id), project_id, **body.model_dump()))
 
     @router.get("/projects/{project_id}/reports")
     async def reports(project_id: str, request: Request, page: int = 0):
         return await guarded(report_service.list(actor(request, project_id), project_id, page))
 
     @router.get("/projects/{project_id}/reports/{report_id}")
-    async def report(project_id: str, report_id: str, request: Request):
-        return await guarded(report_service.read(actor(request, project_id), project_id, report_id))
+    async def report(project_id: str, report_id: str, request: Request, revision: int | None = None):
+        return await guarded(report_service.read(actor(request, project_id), project_id, report_id, revision))
 
     @router.get("/projects")
     async def projects(request: Request) -> dict[str, Any]:

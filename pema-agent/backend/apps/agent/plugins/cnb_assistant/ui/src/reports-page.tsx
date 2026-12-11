@@ -1,46 +1,33 @@
-import {useCallback,useEffect,useState} from "react";
-import {api,ui} from "./sdk";
-import {BASE,messageOf,type Project} from "./types";
-import {ProjectBrief} from "./project-brief";
-
-interface Report {id:string;period:string;status:string;revision:number;generated_at:string;body?:string}
-const today = () => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-
-export function ReportsPage({project,projects,onNavigate}:{project?:Project;projects:Project[];onNavigate:(view:string,project?:string)=>void}) {
-  const [reports,setReports]=useState<Report[]>([]);
-  const [selected,setSelected]=useState<Report|null>(null);
-  const [period,setPeriod]=useState(`daily:${today()}`);
-  const [page,setPage]=useState(0);
-  const [more,setMore]=useState(false);
-  const [loading,setLoading]=useState(true);
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
-  const base=project?`${BASE}/projects/${project.id}/reports`:'';
-  const load=useCallback(async()=>{
-    if(!base){setReports([]);setSelected(null);setLoading(false);return;}
-    setLoading(true);
-    try {const result=await api.get<{reports:Report[];has_more:boolean}>(`${base}?page=${page}`);setReports(result.reports);setMore(result.has_more);}
-    catch(err){setError(messageOf(err));}finally{setLoading(false);}
-  },[base,page]);
-  useEffect(()=>{void load();},[load]);
-  const read=async(id:string)=>{
-    setSelected(null);setBusy(true);setError("");
-    try{setSelected(await api.get<Report>(`${base}/${id}`));}
-    catch(err){setError(messageOf(err));await load();}finally{setBusy(false);}
-  };
-  const generate=async(value:string)=>{
-    setSelected(null);setBusy(true);setError("");
-    try{const result=await api.post<{id:string}>(base,{period:value});await load();setSelected(await api.get<Report>(`${base}/${result.id}`));}
-    catch(err){setError(messageOf(err));}finally{setBusy(false);}
-  };
-  return <div className="space-y-4"><ProjectBrief projects={projects} projectId={project?.id} onNavigate={onNavigate}/>{!project?<ui.Card title="Bản chụp báo cáo riêng"><p>Để lưu hoặc đọc bản chụp của một dự án, chọn dự án ở thanh phía trên. Bạn vẫn có thể so sánh nhiều dự án ở phần trên.</p></ui.Card>:<><ui.Card title="Bản chụp báo cáo riêng">
-    {error&&<div role="alert"><ui.Notice tone="danger">{error}</ui.Notice></div>}
-    <ui.Notice>Tổng hợp việc, yêu cầu và cam kết hiện đang mở; lưu riêng cho bạn. Tên kỳ là nhãn lưu bản chụp, chưa lọc hoạt động phát sinh trong tuần/tháng. Khi dữ liệu thay đổi, cần tạo lại; chưa yêu cầu gửi Zalo.</ui.Notice>
-    <form className="cnb-create-row cnb-sublist" onSubmit={e=>{e.preventDefault();void generate(period);}}>
-      <ui.Field label="Kỳ báo cáo" hint="Ví dụ daily:2026-12-11"><ui.Input value={period} onChange={e=>setPeriod(e.target.value)} maxLength={80} pattern="[A-Za-z0-9:._-]+" required/></ui.Field>
-      <ui.Button type="submit" busy={busy} disabled={loading||!period.trim()}>Tạo báo cáo</ui.Button>
-    </form>
-    {loading?<p role="status">Đang tải báo cáo…</p>:<div className="cnb-list cnb-sublist">{reports.length===0?<ui.Empty>Chưa có báo cáo trong kỳ này.</ui.Empty>:reports.map(r=><div className="cnb-row" key={r.id}><div><strong>{r.period}</strong><small>{r.status==="private"?"Riêng tư":"Dữ liệu đã đổi · cần tạo lại"} · v{r.revision} · {new Date(r.generated_at).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})}</small></div><ui.Button variant="secondary" disabled={busy} onClick={()=>void(r.status==="private"?read(r.id):generate(r.period))}>{r.status==="private"?"Đọc":"Tạo lại"}</ui.Button></div>)}</div>}
-    <div className="cnb-actions cnb-sublist"><ui.Button variant="secondary" disabled={loading||page===0} onClick={()=>{setSelected(null);setPage(p=>p-1);}}>Trang trước</ui.Button><ui.Button variant="secondary" disabled={loading||!more} onClick={()=>{setSelected(null);setPage(p=>p+1);}}>Trang sau</ui.Button></div>
-  </ui.Card>{selected&&<ui.Card title={selected.period}><pre className="cnb-report-body">{selected.body}</pre></ui.Card>}</>}</div>;
+import {useCallback,useEffect,useState} from 'react';
+import {api,ui} from './sdk';
+import {BASE,messageOf,type Project,type Citation,type ReportRef} from './types';
+import {ProjectBrief} from './project-brief';
+import {ReportView,type SavedReport} from './report-view';
+const today=(zone:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const periodLabel=(period:string)=>/^weekly:\d{4}-W\d{2}$/.test(period)?period.replace(/^weekly:(\d+)-W(\d+)$/,'Tuần $2/$1'):/^daily:\d{4}-\d{2}-\d{2}$/.test(period)?period.replace(/^daily:(\d+)-(\d+)-(\d+)$/,'Ngày $3/$2/$1'):/^monthly:\d{4}-\d{2}$/.test(period)?period.replace(/^monthly:(\d+)-(\d+)$/,'Tháng $2/$1'):'Tình hình hiện tại';
+export function ReportsPage({project,projects,onNavigate,onOpenSource,initialReport}:{project?:Project;projects:Project[];onNavigate:(view:string,project?:string)=>void;onOpenSource?:(citation:Citation)=>void;initialReport?:ReportRef|null}){
+ const zone=project?.timezone||'Asia/Ho_Chi_Minh';
+ const [reports,setReports]=useState<SavedReport[]>([]);const [selected,setSelected]=useState<SavedReport|null>(null);
+ const [kind,setKind]=useState('weekly');const [dateSeed,setDateSeed]=useState(()=>today(zone));const [anchor,setAnchor]=useState(()=>today(zone));const [dateKey,setDateKey]=useState(0);
+ const [page,setPage]=useState(0);const [more,setMore]=useState(false);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
+ const base=project?`${BASE}/projects/${project.id}/reports`:'';
+ const load=useCallback(async(atPage=page)=>{if(!base){setReports([]);setSelected(null);setLoading(false);return;}setLoading(true);try{const result=await api.get<{reports:SavedReport[];has_more:boolean}>(`${base}?page=${atPage}`);setReports(result.reports);setMore(result.has_more);}catch(err){setError(messageOf(err));}finally{setLoading(false);}},[base,page]);
+ useEffect(()=>{void load();},[load]);
+ const read=async(id:string,revision?:number)=>{setSelected(null);setBusy(true);setError('');try{setSelected(await api.get<SavedReport>(`${base}/${id}${revision?`?revision=${revision}`:''}`));}catch(err){setError(messageOf(err));await load();}finally{setBusy(false);}};
+ useEffect(()=>{if(initialReport&&initialReport.project_id===project?.id&&base)void read(initialReport.id,initialReport.revision);},[initialReport?.id,initialReport?.revision,base]);
+ const generate=async(values:Record<string,unknown>)=>{setSelected(null);setBusy(true);setError('');try{const result=await api.post<{id:string}>(base,values);setPage(0);await load(0);setSelected(await api.get<SavedReport>(`${base}/${result.id}`));}catch(err){setError(messageOf(err));}finally{setBusy(false);}};
+ const resetDate=()=>{const value=today(zone);setDateSeed(value);setAnchor(value);setDateKey(key=>key+1);};
+ return <div className="space-y-4"><ProjectBrief projects={projects} projectId={project?.id} onNavigate={onNavigate}/>{!project?<ui.Card title="Báo cáo riêng theo kỳ"><p>Chọn dự án ở thanh phía trên để tạo và đọc báo cáo. Phần so sánh nhiều dự án vẫn dùng được ở trên.</p></ui.Card>:<><ui.Card title="Tạo báo cáo riêng">
+ {error&&<div role="alert"><ui.Notice tone="danger">{error}</ui.Notice></div>}
+ <ui.Notice>Hoạt động trong ngày/tuần/tháng được lọc theo kỳ thật và tách khỏi việc hiện còn cần chú ý. Tuần tính từ thứ Hai đến hết Chủ nhật theo múi giờ dự án. Bản riêng được lưu trên Web.</ui.Notice>
+ <form className="cnb-create-row cnb-sublist" onSubmit={e=>{e.preventDefault();void generate({kind,...(kind==='snapshot'?{}:{anchor_date:anchor}),refresh:true});}}>
+  <ui.Field label="Loại báo cáo"><select value={kind} disabled={busy} onChange={e=>setKind(e.target.value)}><option value="snapshot">Tình hình hiện tại</option><option value="daily">Theo ngày</option><option value="weekly">Theo tuần</option><option value="monthly">Theo tháng</option></select></ui.Field>
+  <div hidden={kind==='snapshot'}><ui.Field label="Ngày trong kỳ muốn xem" hint={`Chọn một ngày thuộc kỳ cần báo cáo · ${zone}`}><ui.Input key={dateKey} type="date" defaultValue={dateSeed} disabled={busy||kind==='snapshot'} onInput={e=>setAnchor(e.currentTarget.value)} onChange={e=>setAnchor(e.target.value)}/></ui.Field></div>
+  {kind!=='snapshot'&&<ui.Button variant="secondary" disabled={busy} onClick={resetDate}>Hôm nay</ui.Button>}
+  <ui.Button type="submit" busy={busy} disabled={loading||busy||(kind!=='snapshot'&&!anchor)}>Tạo báo cáo</ui.Button>
+ </form>
+ {loading?<p role="status">Đang tải báo cáo…</p>:<div className="cnb-list cnb-sublist">{reports.length===0?<ui.Empty>Chưa có báo cáo được lưu cho dự án này.</ui.Empty>:reports.map(report=><div className="cnb-row" key={report.id}><div><strong>{report.label||periodLabel(report.period)}</strong><small>{report.status==='private'?'Riêng tư':'Dữ liệu đã đổi · cần tạo lại'} · Phiên bản {report.revision} · {new Date(report.generated_at).toLocaleString('vi-VN',{timeZone:zone})}</small></div><ui.Button variant="secondary" disabled={busy} onClick={()=>void(report.status==='private'?read(report.id):generate({period:report.period,refresh:true}))}>{report.status==='private'?'Đọc':'Tạo lại'}</ui.Button></div>)}</div>}
+ <div className="cnb-actions cnb-sublist"><ui.Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setSelected(null);setPage(value=>value-1);}}>Trang trước</ui.Button><ui.Button variant="secondary" disabled={busy||loading||!more} onClick={()=>{setSelected(null);setPage(value=>value+1);}}>Trang sau</ui.Button></div>
+ </ui.Card>{selected&&<ReportView report={selected} onNavigate={onNavigate} onOpenSource={onOpenSource} onRefresh={()=>void generate({period:selected.period,refresh:true})}/>}</>}
+ </div>;
 }

@@ -1,151 +1,383 @@
-"""Private deterministic reports over canonical work. Generation never implies delivery."""
+"""Private calendar reports over canonical work, with a separate current backlog."""
 
 from __future__ import annotations
 
-import re
+import json
 import uuid
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
-from .domain import ActorContext, CnbError
+from .domain import CnbError
+from .owner_access import OwnerAccess
+from .project_briefs import ProjectBriefs
+from .report_periods import resolve_period
 
-if TYPE_CHECKING:
-    from .plugin import CnbPlugin
+TASK_LABELS = {
+    "open": "Cần làm",
+    "in_progress": "Đang làm",
+    "waiting": "Đang chờ",
+    "deferred": "Tạm hoãn",
+    "reported_done": "Báo xong · chờ xác nhận",
+    "completed": "Đã được chủ xác nhận xong",
+    "canceled": "Đã hủy",
+}
+COMMITMENT_LABELS = {
+    "recorded": "Đã ghi nhận",
+    "active": "Đang theo dõi",
+    "missed": "Chủ xác nhận trễ",
+    "fulfilled": "Đã thực hiện",
+    "renegotiated": "Đã đàm phán lại",
+    "canceled": "Đã hủy",
+}
+
+
+async def rows_on(conn, query, params):
+    return [dict(r) for r in (await conn.execute(text(query), params)).mappings().all()]
+
+
+def human_body(artifact):
+    zone = ZoneInfo(artifact["timezone"])
+
+    def when(value):
+        if not value:
+            return "chưa đặt hạn"
+        moment = datetime.fromisoformat(value) if isinstance(value, str) else value
+        return moment.astimezone(zone).strftime("%d/%m/%Y %H:%M")
+
+    current = artifact["current"]
+    lines = [
+        f"Báo cáo riêng · {artifact['project_title']}",
+        artifact["label"],
+        f"Dữ liệu lúc {when(artifact['as_of'])} ({artifact['timezone']}).",
+    ]
+    activity = artifact["activity"]
+    if activity:
+        lines += [
+            "",
+            "Hoạt động trong kỳ",
+            f"Việc mới: {activity['tasks_created']}; yêu cầu mới: {activity['requests_created']}.",
+            f"Việc có lượt báo xong: {activity['reported_done_tasks']}; việc có lượt chủ xác nhận xong: {activity['completed_tasks']}.",
+        ]
+        for item in activity["changes"]:
+            lines.append(
+                f"- {when(item['at'])}: {item['title']} · {item['from_label']} → {item['to_label']}."
+            )
+        if activity["changes_total"] > len(activity["changes"]):
+            lines.append(
+                f"Hiển thị {len(activity['changes'])}/{activity['changes_total']} lần đổi trạng thái."
+            )
+    lines += [
+        "",
+        "Việc còn cần chú ý tại thời điểm tạo",
+        f"Chưa được xác nhận xong: {current['open_tasks']}; quá hạn: {current['overdue_tasks']}; báo xong chờ xác nhận: {current['reported_done']}.",
+        f"Yêu cầu cần xem: {current['requests_to_review']}; cam kết chưa đóng: {current['open_commitments']}.",
+    ]
+    for item in current["tasks"]:
+        lines.append(f"- {item['state_label']}: {item['title']} · {when(item['due_at'])}.")
+    if current["open_tasks"] > len(current["tasks"]):
+        lines.append(
+            f"Hiển thị {len(current['tasks'])}/{current['open_tasks']} việc. Mở Công việc để xem tiếp."
+        )
+    for item in current["commitments"]:
+        lines.append(f"- {item['status_label']}: {item['quote']} · {when(item['due_at'])}.")
+    if current["open_commitments"] > len(current["commitments"]):
+        lines.append(f"Hiển thị {len(current['commitments'])}/{current['open_commitments']} cam kết.")
+    lines += ["", *artifact["coverage_notes"]]
+    return "\n".join(lines)
 
 
 class ReportService:
-    def __init__(self, plugin: CnbPlugin) -> None:
+    def __init__(self, plugin, *, clock=None):
         self.plugin = plugin
         self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
+        self.clock = clock or (lambda: datetime.now(UTC))
 
-    async def generate(self, actor: ActorContext, project_id: str, period: str) -> dict[str, Any]:
+    async def generate(
+        self,
+        actor,
+        project_id,
+        period=None,
+        *,
+        kind=None,
+        anchor_date=None,
+        previous=False,
+        refresh=False,
+        origin_event_id=None,
+    ):
         actor.require_owner()
-        if not re.fullmatch(r"[A-Za-z0-9:._-]{1,80}", period):
-            raise CnbError(422, "Kỳ báo cáo không hợp lệ.")
+        now = self.clock()
         async with self.plugin.db.engine.begin() as conn:
-            params = {**self.scope, "project": project_id, "period": period, "id": uuid.uuid4().hex}
-            # Also used by invalidation triggers: concurrent changes cannot leave a stale report valid.
-            project = (
-                (
-                    await conn.execute(
-                        text("""SELECT title FROM agent_rt.cnb_project
-                WHERE tenant_id=:tenant AND agent=:agent AND id=:project AND status='active' FOR UPDATE"""),
-                        params,
-                    )
+            await ProjectBriefs(self.plugin).owner_on(actor, conn)
+            if origin_event_id:
+                origins = await rows_on(
+                    conn,
+                    """SELECT conversation_id,sender_id,received_at FROM agent_rt.cnb_event
+                  WHERE tenant_id=:tenant AND agent=:agent AND id=:event""",
+                    {**self.scope, "event": origin_event_id},
                 )
-                .mappings()
-                .first()
-            )
-            if project is None:
-                raise CnbError(404, "Không tìm thấy project active.")
-            existing = (
-                (
-                    await conn.execute(
-                        text("""SELECT id,status FROM agent_rt.cnb_report
-                WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND period=:period"""),
-                        params,
+                access = (
+                    await OwnerAccess(self.plugin).active(
+                        origins[0]["conversation_id"], origins[0]["sender_id"], conn=conn
                     )
+                    if origins
+                    else None
                 )
-                .mappings()
-                .first()
+                if (
+                    not access
+                    or access["owner_subject"] != actor.subject
+                    or origins[0]["received_at"] < now - timedelta(days=access["retention_days"])
+                ):
+                    raise CnbError(403, "Tin gốc không thuộc chat riêng của chủ đang được cấp quyền.")
+            params = {**self.scope, "project": project_id, "at": now, "id": uuid.uuid4().hex}
+            found = await rows_on(
+                conn,
+                """SELECT title,timezone FROM agent_rt.cnb_project
+              WHERE tenant_id=:tenant AND agent=:agent AND id=:project AND status='active' FOR UPDATE""",
+                params,
             )
-            if existing and existing["status"] == "private":
+            if not found:
+                raise CnbError(404, "Không tìm thấy dự án đang hoạt động.")
+            project = found[0]
+            window = resolve_period(
+                now, project["timezone"], period=period, kind=kind, anchor_date=anchor_date, previous=previous
+            )
+            params["period"] = window.key
+            existing = await rows_on(
+                conn,
+                """SELECT id,status,artifact,generated_at,origin_event_id FROM agent_rt.cnb_report
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND period=:period FOR UPDATE""",
+                params,
+            )
+            # A Web copy remains independent even when refreshed from a later DM.
+            origin = None if existing and existing[0]["origin_event_id"] is None else origin_event_id
+            params["origin"] = origin
+            if (
+                existing
+                and existing[0]["status"] == "private"
+                and existing[0]["artifact"]
+                and not refresh
+                and existing[0]["generated_at"] > now - timedelta(minutes=5)
+            ):
+                if existing[0]["origin_event_id"] != origin:
+                    artifact = {**existing[0]["artifact"], "origin": "owner_dm" if origin else "web"}
+                    await conn.execute(
+                        text("""UPDATE agent_rt.cnb_report SET origin_event_id=:origin,
+                      artifact=CAST(:artifact AS jsonb),revision=revision+1 WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                        {
+                            **params,
+                            "id": existing[0]["id"],
+                            "artifact": json.dumps(artifact, ensure_ascii=False),
+                        },
+                    )
                 return {
-                    "id": existing["id"],
+                    "id": existing[0]["id"],
                     "status": "private",
                     "duplicate": True,
                     "delivery": "not_requested",
                 }
-            tasks = (
-                (
-                    await conn.execute(
-                        text("""SELECT id,title,state,due_at FROM agent_rt.cnb_task
-                WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project
-                AND state NOT IN ('completed','canceled') ORDER BY due_at NULLS LAST,created_at,id LIMIT 100"""),
-                        params,
-                    )
-                )
-                .mappings()
-                .all()
+            tasks = await rows_on(
+                conn,
+                """SELECT id,title,state,due_at,source_id,source_line FROM agent_rt.cnb_task
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND state NOT IN ('completed','canceled')
+              ORDER BY due_at NULLS LAST,created_at,id LIMIT 100""",
+                params,
             )
-            task_count = (
-                await conn.execute(
-                    text("""SELECT count(*) FROM agent_rt.cnb_task
-                WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project
-                AND state NOT IN ('completed','canceled')"""),
+            current = (
+                await rows_on(
+                    conn,
+                    """SELECT count(*) FILTER(WHERE state NOT IN ('completed','canceled')) open_tasks,
+              count(*) FILTER(WHERE state NOT IN ('completed','canceled') AND due_at<:at) overdue_tasks,
+              count(*) FILTER(WHERE state='reported_done') reported_done
+              FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project""",
                     params,
                 )
-            ).scalar_one()
-            requests = (
+            )[0]
+            current["requests_to_review"] = (
                 await conn.execute(
                     text("""SELECT count(*) FROM agent_rt.cnb_request
-                WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND state IN ('new','assessing','deferred')"""),
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND state IN ('new','assessing','deferred')"""),
                     params,
                 )
             ).scalar_one()
-            body = f"Báo cáo riêng · {project['title']}\nKỳ: {period}\nRequest cần xem: {requests}\nViệc chưa xác nhận xong: {task_count}\n"
-            for task in tasks:
-                due = task["due_at"].isoformat() if task["due_at"] else "chưa đặt hạn"
-                body += f"- [{task['state']}] {task['title']} · {due} (task:{task['id']})\n"
-            if task_count > len(tasks):
-                body += f"Hiển thị {len(tasks)}/{task_count} việc. Xem Công việc để đọc toàn bộ.\n"
-            commitments = (
-                (
-                    await conn.execute(
-                        text("""SELECT id,quote,source_id,source_line,status,due_at,
-                count(*) OVER() total FROM agent_rt.cnb_commitment WHERE tenant_id=:tenant AND agent=:agent
-                AND project_id=:project AND status IN ('recorded','active','missed')
-                ORDER BY due_at NULLS LAST,created_at,id LIMIT 50"""),
+            commitments = await rows_on(
+                conn,
+                """SELECT id,quote,source_id,source_line,status,due_at,count(*) OVER() total
+              FROM agent_rt.cnb_commitment WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project
+              AND status IN ('recorded','active','missed') ORDER BY due_at NULLS LAST,created_at,id LIMIT 50""",
+                params,
+            )
+            current["open_commitments"] = commitments[0]["total"] if commitments else 0
+            for item in tasks:
+                item["state_label"] = TASK_LABELS[item["state"]]
+            for item in commitments:
+                item["status_label"] = COMMITMENT_LABELS[item["status"]]
+                item.pop("total", None)
+            current.update(tasks=tasks, commitments=commitments)
+            activity = None
+            provenance = list(tasks) + list(commitments)
+            if window.start:
+                params.update(start=window.start, end=min(window.end, now))
+                activity = (
+                    await rows_on(
+                        conn,
+                        """SELECT count(*) changes_total,
+                  count(DISTINCT task_id) FILTER(WHERE to_state='reported_done') reported_done_tasks,
+                  count(DISTINCT task_id) FILTER(WHERE to_state='completed') completed_tasks
+                  FROM agent_rt.cnb_task_change WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project
+                  AND at>=:start AND at<:end""",
                         params,
                     )
+                )[0]
+                changes = await rows_on(
+                    conn,
+                    """SELECT c.task_id,t.title,c.from_state,c.to_state,c.at,t.source_id,t.source_line
+                  FROM agent_rt.cnb_task_change c JOIN agent_rt.cnb_task t ON (t.tenant_id,t.agent,t.id)=(c.tenant_id,c.agent,c.task_id)
+                  WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.project_id=:project AND c.at>=:start AND c.at<:end
+                  ORDER BY c.at DESC,c.id DESC LIMIT 50""",
+                    params,
                 )
-                .mappings()
-                .all()
+                for item in changes:
+                    item["from_label"] = TASK_LABELS[item["from_state"]]
+                    item["to_label"] = TASK_LABELS[item["to_state"]]
+                activity["changes"] = changes
+                activity["tasks_created"] = (
+                    await conn.execute(
+                        text("""SELECT count(*) FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent
+                  AND project_id=:project AND created_at>=:start AND created_at<:end"""),
+                        params,
+                    )
+                ).scalar_one()
+                activity["requests_created"] = (
+                    await conn.execute(
+                        text("""SELECT count(*) FROM agent_rt.cnb_request WHERE tenant_id=:tenant AND agent=:agent
+                  AND project_id=:project AND created_at>=:start AND created_at<:end"""),
+                        params,
+                    )
+                ).scalar_one()
+                provenance.extend(changes)
+            sources = {}
+            for item in provenance:
+                if item.get("source_id"):
+                    sources.setdefault(item["source_id"], set()).add(item.get("source_line") or 1)
+            source_rows = (
+                await rows_on(
+                    conn,
+                    """SELECT id,title,content_hash FROM agent_rt.cnb_source WHERE tenant_id=:tenant AND agent=:agent
+              AND project_id=:project AND id=ANY(CAST(:ids AS text[]))""",
+                    {**params, "ids": list(sources)},
+                )
+                if sources
+                else []
             )
-            total_commitments = commitments[0]["total"] if commitments else 0
-            body += f"Cam kết có bằng chứng chưa đóng: {total_commitments}\n"
-            for commitment in commitments:
-                due = commitment["due_at"].isoformat() if commitment["due_at"] else "chưa rõ hạn"
-                body += f"- [{commitment['status']}] {commitment['quote']} · {due} (source:{commitment['source_id']} line:{commitment['source_line']}, commitment:{commitment['id']})\n"
-            if total_commitments > len(commitments):
-                body += f"Hiển thị {len(commitments)}/{total_commitments} cam kết. Xem Công việc để đọc toàn bộ.\n"
-            params["body"] = body
+            refs = [
+                {
+                    "source_id": s["id"],
+                    "title": s["title"],
+                    "line_start": line,
+                    "line_end": line,
+                    "source_hash": s["content_hash"],
+                    "project_id": project_id,
+                }
+                for s in source_rows
+                for line in sorted(sources[s["id"]])
+            ]
+            artifact = {
+                "version": 1,
+                "origin": "owner_dm" if origin else "web",
+                "label": window.label,
+                "kind": window.kind,
+                "timezone": window.timezone,
+                "project_id": project_id,
+                "project_title": project["title"],
+                "as_of": now,
+                "window": {
+                    "start": window.start,
+                    "end_exclusive": window.end,
+                    "observed_until": min(window.end, now),
+                }
+                if window.start
+                else None,
+                "current": current,
+                "activity": activity,
+                "source_refs": refs,
+                "coverage_notes": [
+                    "Hoạt động trong kỳ dựa vào lúc tạo việc/yêu cầu và nhật ký trạng thái đã lưu; không phải toàn bộ trao đổi hoặc lịch sử Zalo.",
+                    "Việc còn mở là tình hình hiện tại tại thời điểm tạo, gồm cả việc có từ trước kỳ. Báo xong vẫn cần chủ xác nhận.",
+                    "Các lượt báo xong/xác nhận trong kỳ có thể thuộc cùng một việc; không cộng thành tỷ lệ tiến độ. Không có công cụ gửi nhóm/nhân viên từ báo cáo này.",
+                ],
+            }
+            artifact = json.loads(json.dumps(artifact, ensure_ascii=False, default=str))
+            params.update(artifact=json.dumps(artifact, ensure_ascii=False), body=human_body(artifact))
             if existing:
-                params["id"] = existing["id"]
+                params["id"] = existing[0]["id"]
                 await conn.execute(
-                    text("""UPDATE agent_rt.cnb_report SET body=:body,status='private',
-                    revision=revision+1,generated_at=now() WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                    text("""UPDATE agent_rt.cnb_report SET body=:body,artifact=CAST(:artifact AS jsonb),status='private',
+                  revision=revision+1,generated_at=:at,origin_event_id=:origin WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
                     params,
                 )
             else:
                 await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_report(tenant_id,agent,id,project_id,period,body)
-                    VALUES (:tenant,:agent,:id,:project,:period,:body)"""),
+                    text("""INSERT INTO agent_rt.cnb_report(tenant_id,agent,id,project_id,period,body,artifact,generated_at,origin_event_id)
+                  VALUES(:tenant,:agent,:id,:project,:period,:body,CAST(:artifact AS jsonb),:at,:origin)"""),
                     params,
                 )
             await self.plugin._audit(conn, actor, "report.generated", "report", params["id"])
         return {"id": params["id"], "status": "private", "duplicate": False, "delivery": "not_requested"}
 
-    async def list(self, actor: ActorContext, project_id: str, page: int = 0) -> dict[str, Any]:
-        actor.require_owner()
-        rows = await self.plugin._all(
-            """SELECT id,period,status,revision,generated_at FROM agent_rt.cnb_report
-            WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project
-            ORDER BY generated_at DESC,id LIMIT 51 OFFSET :offset""",
-            {"project": project_id, "offset": max(0, page) * 50},
-        )
+    async def list(self, actor, project_id, page=0):
+        async with self.plugin.db.engine.connect() as conn:
+            await ProjectBriefs(self.plugin).owner_on(actor, conn)
+            rows = await rows_on(
+                conn,
+                """SELECT id,period,status,revision,generated_at,artifact->>'label' label,
+              artifact->>'kind' kind,artifact->>'timezone' timezone FROM agent_rt.cnb_report
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project ORDER BY generated_at DESC,id LIMIT 51 OFFSET :offset""",
+                {**self.scope, "project": project_id, "offset": max(0, page) * 50},
+            )
         return {"reports": rows[:50], "has_more": len(rows) > 50, "page": max(0, page)}
 
-    async def read(self, actor: ActorContext, project_id: str, report_id: str) -> dict[str, Any]:
-        actor.require_owner()
-        rows = await self.plugin._all(
-            """SELECT r.id,r.period,r.body,r.status,r.revision,r.generated_at FROM agent_rt.cnb_report r
-            JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
-            WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.id=:id
-            AND r.status='private' AND p.status='active'""",
-            {"project": project_id, "id": report_id},
-        )
+    async def read(self, actor, project_id, report_id, revision=None):
+        async with self.plugin.db.engine.connect() as conn:
+            await ProjectBriefs(self.plugin).owner_on(actor, conn)
+            rows = await rows_on(
+                conn,
+                """SELECT r.id,r.period,r.body,r.artifact,r.status,r.revision,r.generated_at FROM agent_rt.cnb_report r
+              JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
+              WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.id=:id AND r.status='private' AND p.status='active'""",
+                {**self.scope, "project": project_id, "id": report_id},
+            )
         if not rows:
-            raise CnbError(404, "Báo cáo không còn hợp lệ hoặc ngoài scope này.")
+            raise CnbError(
+                404, "Báo cáo không còn hợp lệ hoặc ngoài phạm vi này. Tạo lại từ dữ liệu hiện tại."
+            )
+        if revision is not None and rows[0]["revision"] != revision:
+            raise CnbError(409, "Báo cáo đã có phiên bản khác. Mở danh sách Báo cáo để đọc bản mới.")
         return {**rows[0], "delivery": "not_requested"}
+
+    async def verify_refs(self, actor, refs, *, conn=None, lock=False):
+        if conn is None:
+            async with self.plugin.db.engine.connect() as opened:
+                return await self.verify_refs(actor, refs, conn=opened, lock=lock)
+        await ProjectBriefs(self.plugin).owner_on(actor, conn)
+        expected = {}
+        for ref in refs:
+            key = (ref["project_id"], ref["id"])
+            if key in expected and expected[key] != ref["revision"]:
+                raise CnbError(409, "Các lượt dùng phiên bản báo cáo khác nhau. Hãy tạo báo cáo mới.")
+            expected[key] = ref["revision"]
+        if len(expected) > 64:
+            raise CnbError(409, "Quá nhiều báo cáo trong một cuộc trao đổi. Hãy thu hẹp yêu cầu.")
+        if not expected:
+            return
+        rows = await rows_on(
+            conn,
+            """SELECT r.project_id,r.id,r.revision FROM agent_rt.cnb_report r JOIN agent_rt.cnb_project p
+          ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id) WHERE r.tenant_id=:tenant AND r.agent=:agent
+          AND r.id=ANY(CAST(:ids AS text[])) AND r.status='private' AND p.status='active' ORDER BY r.project_id,r.id"""
+            + (" FOR SHARE OF p,r" if lock else ""),
+            {**self.scope, "ids": [key[1] for key in expected]},
+        )
+        if {(r["project_id"], r["id"]): r["revision"] for r in rows} != expected:
+            raise CnbError(409, "Báo cáo đã đổi hoặc dữ liệu gốc bị xóa. Hãy tạo lại trước khi trả lời.")
