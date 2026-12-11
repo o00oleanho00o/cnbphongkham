@@ -103,3 +103,10 @@ Owner DM, phân lệnh owner trong nhóm, chat qua nhiều project, nhắc nhóm
 Checkpoint triển khai: runner chỉ apply **0009_assistant_profile.sql** trên main, giữ0008 đã apply trước. Final TypeScript/Vite/full Docker build exit0. Assistant/Postgres/Zalo đều healthy; LAN `/health` trả `ok`. Main Web đã đọc được profile và owner đã được người dùng xác minh; không sửa hồ sơ hay UID live bằng agent.
 
 Browser bổ sung trên image cuối: source→chọn dòng→confirm→fact persisted, reimport fact báo duplicate và không ghi đè; chat thiếu model hiển thị lỗi rõ và giữ turn failed trong lịch sử; đổi project→reload nhớ đúng scope và tách history. Profile/Con người không document overflow ở1920×1080,1440×900,1280×720,1024×768,390×844. Ở390 menu sidebar ẩn theo shell, cần quay về desktop hoặc dùng link trong trang để chuyển mục; không đánh dấu toàn bộ mobile navigation PASS. Stack test `cnb-zalo-ui-check` đã teardown cả volumes/network. Live DM/model/group reply chưa nghiệm thu trong checkpoint này.
+
+
+## Hotfix giới thiệu trong nhóm — 11/12/2026
+
+User báo câu “bạn là ai” bị trả fallback thiếu tri thức trong AgentTest. Đã thêm nhánh giới thiệu xác định, chỉ đọc public projection tên/vai trò trợ lý; không gọi model, không đọc hồ sơ chủ/private instructions, vẫn tuân theo group policy/revoke/expiry/flood/dedupe hiện hữu. Không có migration. **70/70 tests PASS, 44.667s**, full TypeScript/Vite/Docker build pass. Main assistant recreated. Synthetic test kiểm chứng public persona đi qua durable queue→sender fake, private fields không xuất hiện. Live thử lại chưa chạy; không ghi sự kiện/UID thật vào Git.
+
+Song song đang sửa intake tri thức: user có hai transcript dài đã lưu nhưng chưa có fact, chat cũ chỉ đọc fact confirmed. Kế hoạch: raw document private retrieval có locator/timestamp không cần duyệt từng dòng; typed facts vẫn review riêng và có batch/revision. Không tự xác nhận nội dung transcript là sự thật hay suy ra UID/owner từ speaker name.

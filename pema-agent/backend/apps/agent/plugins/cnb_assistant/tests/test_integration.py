@@ -506,6 +506,41 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private secret", answer)
             self.assertIn("chưa có thông tin", answer)
 
+    async def test_group_introduction_uses_only_public_persona_without_model(self):
+        from cnb_assistant.assistant_profile import DEFAULTS, AssistantProfile
+        from cnb_assistant.group_replies import GroupReplies
+
+        await AssistantProfile(self.plugin).save(
+            self.owner,
+            {
+                **DEFAULTS,
+                "assistant_name": "Synthetic Assistant",
+                "assistant_role": "Trợ lý kiểm thử",
+                "owner_name": "OWNER-PRIVATE",
+                "private_context": "PRIVATE-CONTEXT",
+                "private_instructions": "PRIVATE-INSTRUCTIONS",
+            },
+        )
+        await self.group_policy()
+        await self.plugin.accept(
+            InboundMessage(
+                "zalo-test",
+                "synthetic-group",
+                "synthetic-sender",
+                "intro",
+                "@Synthetic bạn là ai?",
+                {"thread_type": "group"},
+            )
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        result = await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender)
+        self.assertEqual(result["status"], "provider_sent")
+        answer = sender.await_args.args[0]["text"]
+        self.assertIn("Synthetic Assistant", answer)
+        self.assertIn("Trợ lý kiểm thử", answer)
+        self.assertNotIn("PRIVATE", answer)
+        self.assertNotIn("chưa có thông tin", answer)
+
     async def test_response_enable_is_blocked(self):
         with self.assertRaises(CnbError) as failed:
             await self.plugin.create_conversation(

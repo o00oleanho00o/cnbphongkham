@@ -8,13 +8,30 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
+import unicodedata
 
 from sqlalchemy import text
 
 from agentcore import InMemorySessionStore, LoopPolicy, PromptBuilder, ToolRegistry, run_turn
 
+from .assistant_profile import AssistantProfile
 from .connector_auth import ConnectorAdmin
 from .domain import ActorContext
+
+
+def identity_question(question: str) -> bool:
+    normalized = "".join(
+        c for c in unicodedata.normalize("NFD", question.lower()) if not unicodedata.combining(c)
+    ).replace("đ", "d")
+    normalized = re.sub(r"[^a-z0-9@ ]", " ", normalized)
+    normalized = " ".join(normalized.split())
+    return bool(
+        re.search(
+            r"(?:^| )(?:ban la ai|em la ai|agent la ai|tro ly la ai|ban ten (?:la )?gi|gioi thieu (?:ban than|ve ban)|who are you)$",
+            normalized,
+        )
+    )
 
 
 class GroupReplies:
@@ -22,7 +39,12 @@ class GroupReplies:
         self.plugin = plugin
         self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
 
-    async def answer(self, question: str, note: str, *, model=None) -> str:
+    async def answer(self, question: str, note: str, *, model=None, public_profile=None) -> str:
+        if identity_question(question):
+            profile = public_profile or {}
+            name = " ".join(str(profile.get("assistant_name") or "CNB Assistant").split())[:80]
+            role = " ".join(str(profile.get("assistant_role") or "Trợ lý điều hành cá nhân").split())[:180]
+            return f"Mình là {name}. Vai trò của mình là {role.rstrip('.')}. Trong nhóm, mình chỉ chia sẻ thông tin đã được chủ workspace cho phép. Bạn cần mình hỗ trợ việc gì?"
         lines = [line.strip() for line in note.splitlines() if line.strip()][:40]
         fallback = (
             "Mình chưa có thông tin đã được duyệt để trả lời câu hỏi này. Chủ tài khoản sẽ cần kiểm tra thêm."
@@ -63,7 +85,7 @@ class GroupReplies:
                 (
                     await conn.execute(
                         text("""SELECT r.event_id,r.conversation_revision,r.created_at,e.body,e.sender_id,
-              c.id conversation_id,c.project_id,c.channel,c.thread_id,c.listen,c.respond,c.revision,c.reply_note,c.share_expires_at,
+              c.id conversation_id,c.project_id,c.channel,c.thread_id,c.listen,c.respond,c.revision,c.reply_note,c.share_expires_at,c.approved_by,
               p.status project_status,p.retention_days
               FROM agent_rt.cnb_group_reply r JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
@@ -95,7 +117,12 @@ class GroupReplies:
             )
             status = "canceled"
             if allowed:
-                answer = await self.answer(row["body"], row["reply_note"], model=model)
+                answer = await self.answer(
+                    row["body"],
+                    row["reply_note"],
+                    model=model,
+                    public_profile=await AssistantProfile(self.plugin).public(row["approved_by"]),
+                )
                 current = (
                     (
                         await conn.execute(
