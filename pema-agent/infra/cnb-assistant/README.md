@@ -104,3 +104,13 @@ Invoke-RestMethod http://localhost:8091/health
 ```
 
 Giữ volumes/home/keys; không chạy down -v trên main. Web hiển thị nhịp worker và lỗi; nếu chưa có nhịp gần đây, chưa tạo nhắc mới trên màn đó. Backup/restore và live Zalo reminder UAT còn mở. Không cần API key mới.
+
+### Xem tình hình và so sánh dự án (migration0014)
+
+Mở CNB Assistant → **Báo cáo**. Phần **Tình hình & so sánh dự án** hoạt động ngay cả khi thanh scope đang ở Tất cả dự án. Tick từ1 đến4 dự án rồi bấm **Xem tình hình** hoặc **So sánh dự án**. Bảng đọc toàn bộ số việc/yêu cầu/cam kết đã lưu theo cùng tiêu chí, có thời điểm cập nhật và phân biệt việc báo xong đang chờ bạn xác nhận. Nút **Xem công việc**, **Mở tài liệu**, **Thảo luận riêng** chuyển tới đúng dự án của dòng đó.
+
+AI Chat trên Web có thể hỏi “Tình hình dự án đang mở thế nào?”; server tự chọn đúng phạm vi, không phải nhập mã dự án. Để so sánh nhiều dự án bằng hội thoại, dùng chat Zalo riêng sau khi đã xác minh UID và bật quyền ở Thiết lập trợ lý, ví dụ “So sánh Pema và dự án B, việc nào đang chờ tôi xác nhận?”. Trợ lý lấy danh sách dự án rồi dùng số liệu thực; thiếu dữ liệu hoặc trùng tên cần làm rõ. Không có công cụ này trong luồng trả lời nhóm. Không cần API key mới ngoài Model đã cấu hình.
+
+Bảng là ảnh chụp hiện tại, không tính phần trăm tiến độ hoặc hoạt động phát sinh trong tuần. Bản chụp báo cáo cũ vẫn dùng tên kỳ làm nhãn; lọc hoạt động tuần/tháng và gửi report artifact/digest qua DM chưa triển khai. Dữ liệu đổi thì tạo lại bản chụp. Nếu project đổi scope/archive trong lúc trả lời, pending bị chặn; history cũ chưa đủ provenance không được đưa lại vào model. Tin đã gửi trên Zalo không thu hồi.
+
+Dùng các lệnh build→migration runner→recreate assistant ở mục trên để nâng cấp. Runner chỉ apply0014 một lần sau0013; không chạy SQL cũ thủ công, giữ phiên Zalo/volumes. Trạng thái plugin đang tải hiển thị riêng với lỗi tải hoặc trang không tồn tại. Màn nhỏ có nút Menu để mở điều hướng. Xem TEST_REPORT/E2E_CASES cho bằng chứng synthetic và giới hạn live.

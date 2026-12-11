@@ -11,9 +11,10 @@ from sqlalchemy import text
 
 from .chat import OwnerChat
 from .connector_auth import ConnectorAdmin
-from .domain import ActorContext
+from .domain import ActorContext, CnbError
 from .owner_access import OwnerAccess
 from .owner_commands import ANNOUNCE, COMMAND, NAMED_ANNOUNCE, OwnerCommands
+from .project_briefs import ProjectBriefs
 
 
 class OwnerDM:
@@ -60,7 +61,7 @@ class OwnerDM:
     async def cancel(self, conn, event, code="access_changed"):
         await conn.execute(
             text("""UPDATE agent_rt.cnb_owner_dm_reply SET status='canceled',prepared_text=NULL,citations='[]',
-          error_code=:code,finished_at=now() WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending'"""),
+          project_refs='[]',error_code=:code,finished_at=now() WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending'"""),
             {**self.scope, "event": event, "code": code},
         )
 
@@ -74,23 +75,35 @@ class OwnerDM:
                 await self.cancel(conn, row["event_id"])
             return {"status": "canceled"}
         if row["prepared_text"] is not None:
+            if not row["scope_checked"]:
+                async with self.plugin.db.engine.begin() as conn:
+                    await self.cancel(conn, row["event_id"], "scope_unverified")
+                return {"status": "canceled"}
             return {"status": "prepared", "event_id": row["event_id"]}
         actor = ActorContext(policy["owner_subject"], "owner")
         citations = []
+        project_refs = []
         command = bool(COMMAND.search(row["body"]))
         announce = bool(ANNOUNCE.search(row["body"]) or NAMED_ANNOUNCE.search(row["body"]))
         if announce:
             answer = "Để thông báo ngay trong nhóm, bạn mở đúng nhóm rồi @ mình và ghi “nhắc mọi người …”. Mình chưa gửi sang nhóm nào từ chat riêng này."
         elif not command:
             history = await self.plugin._all(
-                """SELECT e.body question,r.prepared_text answer,r.citations FROM agent_rt.cnb_owner_dm_reply r
+                """SELECT e.body question,r.prepared_text answer,r.citations,r.project_refs FROM agent_rt.cnb_owner_dm_reply r
               JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
-              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL
+              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked
               ORDER BY r.created_at DESC,r.event_id DESC LIMIT 8""",
                 {"id": row["conversation_id"], "revision": policy["revision"]},
             )
+            eligible_history = []
             for item in history:
+                try:
+                    await ProjectBriefs(self.plugin).verify(actor, item["project_refs"])
+                except CnbError:
+                    continue
+                eligible_history.append(item)
+                project_refs.extend(ref for ref in item["project_refs"] if ref not in project_refs)
                 for citation in item["citations"]:
                     if citation not in citations:
                         citations.append(citation)
@@ -102,11 +115,13 @@ class OwnerDM:
                     workspace=True,
                     model=model,
                     history=[
-                        {"question": item["question"], "answer": item["answer"]} for item in reversed(history)
+                        {"question": item["question"], "answer": item["answer"]}
+                        for item in reversed(eligible_history)
                     ],
                 )
                 answer = result["text"]
                 citations.extend(c for c in result["citations"] if c not in citations)
+                project_refs.extend(ref for ref in result.get("project_refs", []) if ref not in project_refs)
             except Exception:
                 answer = "Mình chưa xử lý được câu hỏi này. Bạn kiểm tra cấu hình Model hoặc nguồn trên Web rồi hỏi lại; chưa có tin nào được gửi sang nhóm hay người khác."
             if len(answer) > 3500:
@@ -125,6 +140,11 @@ class OwnerDM:
             if not self.valid(row, current):
                 await self.cancel(conn, row["event_id"])
                 return {"status": "canceled"}
+            try:
+                await ProjectBriefs(self.plugin).verify(actor, project_refs, conn=conn, lock=True)
+            except CnbError:
+                await self.cancel(conn, row["event_id"], "project_changed")
+                return {"status": "canceled"}
             if command and not announce:
                 result = await OwnerCommands(self.plugin).prepare(row, conn)
                 answer = result["text"]
@@ -133,13 +153,14 @@ class OwnerDM:
                         "\nViệc được lưu ở Cá nhân · chủ workspace; bạn chọn dự án khác trên Web nếu cần."
                     )
             await conn.execute(
-                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb)
+                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),scope_checked=true
               WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' AND prepared_text IS NULL"""),
                 {
                     **self.scope,
                     "event": row["event_id"],
                     "answer": answer or "Mình chưa có câu trả lời. Bạn hỏi lại cụ thể hơn nhé.",
                     "citations": json.dumps(citations, ensure_ascii=False),
+                    "refs": json.dumps(project_refs),
                 },
             )
         return {"status": "prepared", "event_id": row["event_id"]}
@@ -149,9 +170,19 @@ class OwnerDM:
             row = await self.load(event)
             if not row or row["prepared_text"] is None:
                 return {"status": "idle"}
+            if not row["scope_checked"]:
+                await self.cancel(conn, event, "scope_unverified")
+                return {"status": "canceled"}
             policy = await self.access.active(row["conversation_id"], row["sender_id"], conn=conn, lock=True)
             if not self.valid(row, policy):
                 await self.cancel(conn, event)
+                return {"status": "canceled"}
+            try:
+                await ProjectBriefs(self.plugin).verify(
+                    ActorContext(policy["owner_subject"], "owner"), row["project_refs"], conn=conn, lock=True
+                )
+            except CnbError:
+                await self.cancel(conn, event, "project_changed")
                 return {"status": "canceled"}
             for citation in row["citations"]:
                 source = (

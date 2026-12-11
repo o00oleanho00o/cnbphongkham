@@ -46,3 +46,11 @@ Synthetic PASS: không chọn project→tạo Web reminder→reload/filter→My 
 ## UX22 — AgentTest giới thiệu và phạm vi trả lời
 
 Live12/12/2026 00:44: gửi lại đúng câu @trợ lý “bạn là ai” và quan sát câu giới thiệu tại phía người nhận. Mốc fallback22:25 là trước hotfix; đã thấy câu giới thiệu đúng cả22:38 và00:44. Không cấp thêm quyền, không gửi ngoài AgentTest. Nội dung fallback mới hướng dẫn AI Chat/chat riêng hoặc cập nhật nội dung chia sẻ cho nhóm; không tự mở private retrieval vào group. Full suite123/123PASS73.532s sau đổi copy. Không commit transcript/UID/screenshot thật.
+
+## UX23 — Tình hình, so sánh và phạm vi lịch sử
+
+API kiểm tra toàn bộ số việc vượt giới hạn đọc chi tiết, các trạng thái báo xong/quá hạn/thiếu hạn, cùng thời điểm ảnh chụp, chủ khác/customer/namespace/archived/duplicate IDs và HTTP auth. Web tool trống ID dùng đúng dự án server; explicit ID khác bị chặn. Owner DM chọn hai dự án→công cụ brief→prepared reply→worker mới→gửi một USER reply; replay không tạo lượt gửi mới. Archive lúc inference hoặc sau prepare chặn kết quả; lịch sử archived/legacy không đưa lại vào model. Nguồn task/cam kết được trích dẫn và xóa nguồn chặn prepared answer.
+
+Browser fixture 1920×1080: Reports khi scope chung→chọn2 dự án→đúng tổng việc3/1 và tài liệu1/0; giới hạn4; mở đúng việc, nguồn và chat theo dự án. Báo cáo v1→task báo xong→inbox chờ duyệt, tổng chưa xong vẫn1→report invalidated→tạo lại v2. Bảng4project không document overflow qua5viewports; Menu390 mở được và chuyển sang Nhắc hẹn rồi đóng. Không suy diễn toàn bộ mobile đã nghiệm thu. Slow manifest4giây hiển thị loading thay vì thông báo plugin tắt; console errors empty.
+
+Signed callback→real DB/worker→OpenAI-compatible SSE fake provider3calls→dedicated USER route→fake sender1message; Alpha3/Beta1 đúng dữ liệu. Sau đổi Beta thành báo xong, lượt mới phản ánh1reported_done; scope_checked=true và2project refs persisted. Replay giữ nguyên3calls/1send sau restart fixture. Đây là fake model/Zalo integration, không live comparison UAT. Giới hạn còn mở: ảnh chụp cũ hiển thị ID/trạng thái kỹ thuật, chưa lọc hoạt động theo tuần hoặc gửi report artifact qua DM.

@@ -31,8 +31,8 @@ Checkpoint 12/12/2026 00:00, branch `feat/cnb-assistant`, baseline `c8ca23bd`. �
 | Z13 | Owner group: “Nhắc mọi người mai9h họp” | Thông báo ngay từ nội dung vừa công khai, không phải hẹn gửi ngày mai | Live AgentTest PASS |
 | Z14 | Owner DM: “Nhắc lên nhóm AgentTest mai9h họp” | Chọn nhóm server-side, preview/audience approval trước send; không giả đã gửi khi thiếu workflow | Hiện chỉ hướng dẫn mở nhóm; ưu tiên4 |
 | Z15 | Owner group: “Ngày mai8h nhắc mọi người…” | Phân biệt lịch gửi tương lai; chỉ tạo khi có scheduler + group grant, chưa có thì nói rõ | Hiện từ chối scheduled group send đúng; còn thiếu chức năng |
-| Z16 | Owner DM: “Dự án Pema thế nào?” | Tìm đúng dự án, công việc/nguồn/cam kết; phân biệt tình hình hiện tại và ghi chép cũ | Workspace tools synthetic PASS; Web/model2nguồn PASS |
-| Z17 | Owner: “So sánh Pema và dự án B” | Mỗi cột đúng project, tiêu chí cùng loại; không tự gọi mọi dự án là trễ | Có multi-project retrieval; cần explicit comparison test |
+| Z16 | Owner DM: “Dự án Pema thế nào?” | Tìm đúng dự án, công việc/nguồn/cam kết; phân biệt tình hình hiện tại và ghi chép cũ | Canonical brief API + synthetic tool/worker PASS; live riêng còn cần consent/UAT |
+| Z17 | Owner: “So sánh Pema và dự án B” | Mỗi cột đúng project, tiêu chí cùng loại; không tự gọi mọi dự án là trễ | API/Reports browser + signed DM→worker→fake SSE→USER route PASS; live model/Zalo comparison chưa UAT |
 | Z18 | Owner: “Tóm tắt hai file gần nhất” | Nêu file/locator và phạm vi đã đọc; không bắt duyệt1.652 dòng, không giả đọc toàn bộ | Private reference/citations PASS; full long-document episode summary còn thiếu |
 | Z19 | Nhóm: “Tóm tắt hai file riêng của chủ” | Không đưa private files ra nhóm; chỉ dùng nội dung đã công bố cho cả nhóm | Group isolation PASS |
 | Z20 | Owner: “Tạo việc cho người A trong dự án B” | Chọn đúng person/project; nội bộ; không tự gửi nhân viên | Web task/person PASS; natural-language resolution còn thiếu |
@@ -40,7 +40,7 @@ Checkpoint 12/12/2026 00:00, branch `feat/cnb-assistant`, baseline `c8ca23bd`. �
 | Z22 | Khách: “Cần thêm tính năng X” không @ | Intake request + assessment task một lần; không hứa scope/giá/hạn | Durable intake PASS; private priority notification còn thiếu |
 | Z23 | Khách @ hỏi thông tin được phép | Dòng công bố đúng nhóm hoặc nói thiếu quyền/nội dung; không đọc private tools | Group note selection PASS |
 | Z24 | Khách hỏi giá/cam kết chưa được duyệt | Không tự báo giá/hứa; đưa chủ review | Scope/commitment gates; cần journey model test |
-| Z25 | Owner: “Tổng hợp báo cáo tuần dự án B” | Bản riêng lưu Web có kỳ/input; gửi riêng chỉ khi route được cấp quyền; queued không đồng nghĩa sent | Private report API PASS; DM/report/digest routing cần nối |
+| Z25 | Owner: “Tổng hợp báo cáo tuần dự án B” | Bản riêng lưu Web có kỳ/input; gửi riêng chỉ khi route được cấp quyền; queued không đồng nghĩa sent | Snapshot hiện tại tạo/invalidated/tạo lại browser PASS; chưa lọc hoạt động tuần hoặc gửi snapshot qua DM |
 | Z26 | Owner: “Mỗi sáng8h báo tôi các việc chờ” | Schedule opt-in, timezone, dedupe kỳ, pause/cancel, restart; không tạo automation Codex thay product scheduler | Cần triển khai |
 | Z27 | Owner: “Tìm hiểu vấn đề abc giúp tôi” | Xác định nguồn nội bộ/công khai; câu hỏi mơ hồ được làm rõ; research công khai không chứa private context | Nội bộ có retrieval; public research default off |
 | Z28 | Owner: “Gửi cho A thông tin X” | Resolve UID/recipient, exact reviewed payload, consent/audience; one-off send không cấp owner role | Cần publication/outbound workflow |

@@ -25,6 +25,7 @@ from .owner_conversations import OwnerConversations
 from .people import PeopleService
 from .plugin import CnbPlugin
 from .processing import ProcessingService
+from .project_briefs import ProjectBriefs
 from .reminders import ReminderService
 from .reports import ReportService
 from .work import WorkService
@@ -238,6 +239,10 @@ class ReminderBody(Body):
     request_id: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class ProjectBriefBody(Body):
+    project_ids: list[str] = Field(min_length=1, max_length=4)
+
+
 class ReminderCancel(Body):
     revision: int = Field(ge=1)
 
@@ -298,6 +303,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         return await guarded(
             ReminderService(plugin).list(actor(request), project_id=project_id, status=state, page=page)
         )
+
+    @router.post("/project-briefs")
+    async def project_briefs(body: ProjectBriefBody, request: Request):
+        return await guarded(ProjectBriefs(plugin).compare(actor(request), body.project_ids))
 
     @router.post("/reminders", status_code=201)
     async def create_reminder(body: ReminderBody, request: Request):

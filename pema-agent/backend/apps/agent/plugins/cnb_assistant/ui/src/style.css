@@ -138,3 +138,8 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-markdown th,.cnb-markdown td { border:1px solid #dce7ef;padding:8px;text-align:left;vertical-align:top;min-width:90px; }
 .cnb-markdown th { background:#edf5fa; }
 .cnb-source-line[aria-current=location] { box-shadow:inset 3px 0 #0b4f94;background:#edf6fc; }
+.cnb-comparison { width:100%;min-width:520px;border-collapse:collapse;margin:12px 0; }
+.cnb-comparison th,.cnb-comparison td { padding:10px;border:1px solid #dce7ef;text-align:left;vertical-align:top;overflow-wrap:anywhere; }
+.cnb-comparison th { background:#edf5fa;font-weight:600; }
+.cnb-comparison thead th { min-width:120px; }
+.cnb-comparison tbody th { width:36%; }

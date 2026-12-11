@@ -216,3 +216,37 @@ Main browser smoke: tạo1Web reminder synthetic không chọn project→reload 
 Cold-start health request ngay khi container vừa Start bị ResponseEnded; kiểm tra lại sau startup đã200 và healthyruntime. Reload Web có nháy trạng thái “Không có trang này” trước khi plugin manifest tải xong, sau đó route tự mở đúng; ghi nhận là UX shell cần sửa, không gọi toàn bộ UI đã hoàn thiện. Không có process/test/fixture đang dở; chỉ package-pormpt-no-commit và skill cache là untracked ngoài phạm vi.
 
 Next: sửa loading state khi manifest chưa sẵn, tiếp tục E2E thảo luận/so sánh dự án và báo cáo, rồi approved DM-to-group/case/research theo ASSISTANT_JOURNEYS. Recurring digest, backup/restore gates chưa complete. Heartbeat44f0987f-4df6-4ba4-8c33-90be1a96bed9 vẫn hữu ích, không tạo worker/automation mới. Recovery dùng main0013, không downgrade image/migration hoặc chạy lại SQL tay. Đẩy commit đã kiểm thử lên feat/cnb-assistant theo yêu cầu push trước đó; không merge hoặc force-push.
+
+## Heartbeat WIP — 12/12/2026 · project briefs
+
+Main vẫn0013/5edad25f và healthy, không apply0014 hoặc tự bật DM thật. Đang thêm project_briefs.py: số liệu cùng tiêu chí từ canonical task/request/commitment/inbox/source,1–4project/lượt, không suy ra % tiến độ/weekly activity hoặc coi không có dữ liệu là không hoạt động. Nối private model tool và Reports UI không bắt chọn project mới so sánh. Sửa shell hiển thị loading trước khi plugin manifest tải xong; phân biệt lỗi/missing page. Skill ui-ux-pro-max dùng existing Docker Python, focused loading/error guidance; không cài runtime host.
+
+Draft0014_private_project_refs.sql thêm metadata project/revision vào private DM reply để recheck archive/change trước gửi và bỏ history ngoài scope; source từ task/commitment được theo dõi citations để xóa nguồn cũng redacts work-based answers. Focused source-deletion test cũ1/1PASS2.414s. Initial Docker build đang thu kết quả; chưa có full suite/UAT cho slice này. Dirty WIP cần tiếp tục, không reset; fixture chưa start. Tag local có thể là candidate0014 sau build; đừng recreate main trước migration runner. Leaseowner zalo-integration-2010. Next: comparison/security/DM journey tests + build final, disposable browser fixture, teardown/commit rồi local rollout sau verification.
+
+## Project brief verification checkpoint — 12/12/2026
+
+Focused9newjourneys PASS9.272s: full counts beyond20tasks, reported_done separate, same as_of/order, owner/customer/namespace/archive/auth bounds, project-bound Web tool deny crossscope, owner DM compare→prepare→new worker→1USER send/dedupe, archive during inference/before send, history exclusion, work-source deletion. Initial123regression run failed3old exact-toolset assertions because the new read-only tool was not yet in expected lists; assertions updated, full132rerun pending. Ruff initial F401 unused import fixed; F/I finalPASS. Initial TS/Vite/full image buildPASS; backend work-source citation changes were added afterward, final build rerun pending result. Disposable fixture cnb-brief-ui-check starting on8092; main remains0013/5edad25f, no live actions or grants in this heartbeat.
+
+Verification bổ sung: final132/132PASS82.330s; Docker/TypeScript/Vite build exit0 imagec1a8fd0c76e322d2a2291295880c98ca333c9a9f29109ef2888e86a872f9acff (tag briefs-review). Fixture cnb-brief-ui-check0014 healthy trên8092, main0013 không đổi. Browser UAT đang chuẩn bị; chưa đánh dấu UI/comparison/live model PASS.
+
+## Browser comparison UAT — 12/12/2026
+
+Fixture8093 là proxy chỉ trì hoãn /v1/admin/ui4giây tới fixture8092, không proxy main. Reload hiển thị loading có role=status rồi mở CNB đúng, không nháy plugin đã tắt. Shell fix đã commit riêng. Browser1920×1080: không chọn project→Reports vẫn mở→chọnAlpha/Beta→canonical3/1tasks và1/0sources; chọn đủ4 thì project5disabled. Drilldown Beta→đúng việc; Alpha→đúng tài liệu; Thảo luận riêng→đúngBeta/history. Báo cáoBeta v1→Báo xong task→reported_done+inbox giữ1việc chưa xác nhận→reportinvalidated→tạo lạiv2; brief mới rd1/inbox1, không biến completed. Bảng4project không document overflow ở1920×1080,1440×900,1280×720,1024×768,390×844. MobileMenu mở nav và chuyển Lịch & nhắc hẹn được, aria-expanded trởfalse; đây là hai route đã kiểm, không toàn bộ mobile. Console errors empty; viewportreset/tab16đã đóng.
+
+Signed synthetic callback→real PostgreSQL→actual worker→OpenAI-compatible SSE fake provider3calls(cnb_projects→brief→answer)→dedicated connector USER route→fake sender1message có đúngAlpha3/Beta1; replay giữ3modelcalls/1send. Đây là end-to-end protocol thật với external model/Zalo được giả lập, không live LLM/Zalo. Initial seed helper loopback sai trong one-off container bị connectionrefused trước khi tạo dữ liệu; đổi sang serviceassistant rồi seedAPI thành công. Fixture vẫn còn5containers/3volumes/network, cần teardown với cả override vàprofileconnector.
+
+Review thêm: metadata refs legacy cần scope_checked flag; draft0014bổ sung, oldprepared/history không đủscope không tái gửi/tái dùng. Full133/finalimage đang chạy, chưa claimPASS. Copybasisđổi tiếngViệt không lộas_of/reported_done. Cần đưa fixture theo schema draft cuối để smoke lại rồi teardown. Main vẫn0013, không liveoutbound/grant trong heartbeat.
+
+## Final scope provenance checkpoint — 12/12/2026
+
+Draft0014 gồm project_refs vàscope_checked. Legacy pending thiếuprovenance bịcancel, legacyhistory được giữ nhưng không đưa lại vào model; turnmới đóngdấu sau recheck. Projectversion xungđột không được ghiđè silencely. Added1legacyregression, final133 đang thu kết quả. Finalimagea54056889002f16a0d86a54d81b068724f6f0bbe576880b90109bc6bd52460db buildPASS, TypeScript/Vite reuseUI đãUAT; backend copybasis tiếngViệt. Fixture đã applydraft14trước lúc thêmflag, nên bổ sung riêng cột bằngALTER trên containerpostgresfixture; không chạy lại migration14 hoặc sửa migrationrecord. Fresh disposable suite dùngSQLdraftcuối từđầu. Đang recreatefixture3services rồi thử actualworker/fakeSSE theo schema cuối; main0013 vẫn giữnguyên.
+
+## So sánh dự án: hoàn tất kiểm chứng — 12/12/2026
+
+Full suite cuối đạt **134/134, 81.139 giây** trên PostgreSQL disposable; Ruff F/I và Docker/TypeScript/Vite build đạt. Trước đó133/133 đạt85.445giây; bổ sung thêm case Web dùng project do server xác định nên không cần mã. Có11case mới cho đối chiếu số liệu, quyền, archive/revision, legacy history và xóa nguồn công việc. Không tính API build thành live/model UAT.
+
+Fixture theo schema cuối đã nhận signed callback, thực hiện3modelcalls qua OpenAI-compatible SSE giả lập, đọc số liệu Alpha3/Beta1 (Beta đã báo xong1), lưu scope_checked=true và2projectrefs, rồi gửi đúng1USER message tới provider giả lập. Replay không tăng sốmodelcalls/sends. Metadata được đối chiếu bằng psql sau khi helperPython chẩn đoán bị lỗi newline; lỗi helper không sửa dữ liệu. Không dùng Zalo hoặc model thật trong fixture.
+
+Toàn bộ5containers,3volumes vànetwork của cnb-brief-ui-check đã được teardown cùng cả override/profileconnector; browserfixture đã đóng vàviewportreset. Shell fix f49887cc đã commit riêng. Feature+docs sẵn sàng commit; main vẫn0013 ở thời điểm này. Bước triển khai tiếp là runner chỉ apply0014, recreateassistant giữphiên/volumes, health/runtime và Web smoke. Không tự cấp DM grant hoặc testgửi Zalo thật. Không mergebase/forcepush.
+
+Giới hạn còn rõ: report artifact cũ còn ID/trạng thái kỹ thuật; tên kỳ chưa lọc hoạt động tuần/tháng, chưa gửi report/digest hay DM-to-group. Đây là phần tiếp theo, cùng bounded interview case/research và backup/retention gates. Heartbeat đang hoạt động, không tạo coordinator thứ hai.

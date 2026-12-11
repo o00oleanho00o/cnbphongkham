@@ -23,6 +23,7 @@ from .commitments import CommitmentService
 from .documents import DocumentService
 from .domain import ActorContext, CnbError
 from .memory import MemoryService
+from .project_briefs import ProjectBriefs
 from .work import WorkService
 
 if TYPE_CHECKING:
@@ -39,6 +40,11 @@ class SearchArgs(BaseModel):
 class TaskArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=500)
+
+
+class ProjectBriefArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
 class WorkspaceSearchArgs(SearchArgs):
@@ -77,12 +83,30 @@ class OwnerChat:
         citations: list[dict[str, Any]] = []
         documents = DocumentService(self.plugin)
         permitted = {p["id"]: p for p in projects if p["status"] == "active"}
+        project_refs = {}
+
+        def remember_project(pid, revision=None):
+            revision = permitted[pid]["revision"] if revision is None else revision
+            if pid in project_refs and project_refs[pid] != revision:
+                raise CnbError(409, "Dự án đã thay đổi trong lúc trao đổi. Hãy hỏi lại.")
+            project_refs[pid] = revision
 
         def scopes(requested=""):
             ids = [requested] if requested else (list(permitted)[:8] if workspace else [project_id])
             if any(pid not in permitted or (not workspace and pid != project_id) for pid in ids):
                 raise CnbError(403, "Dự án không nằm trong phạm vi được cấp.")
+            for pid in ids:
+                remember_project(pid)
             return ids
+
+        async def brief(args: ProjectBriefArgs, ctx: ToolContext) -> ToolOutput:
+            selected = args.project_ids or ([project_id] if not workspace else [])
+            for pid in selected:
+                scopes(pid)
+            result = await ProjectBriefs(self.plugin).compare(actor, selected)
+            for ref in result["project_refs"]:
+                remember_project(ref["project_id"], ref["revision"])
+            return ToolOutput(text=json.dumps(result, ensure_ascii=False, default=str))
 
         def remember(item, pid=project_id):
             citation = {k: item[k] for k in ("source_id", "title", "line_start", "line_end", "source_hash")}
@@ -141,6 +165,35 @@ class OwnerChat:
             for pid in scopes(getattr(args, "project_id", "")):
                 found = await self.plugin.tasks(actor, project_id=pid, q=args.query, limit=20)
                 promises = await CommitmentService(self.plugin).list(actor, pid, q=args.query)
+                # Work titles and commitment quotes can derive from private sources too.
+                # Preserve source dependencies so deletion also redacts a work-based answer.
+                task_sources = await self.plugin._all(
+                    """SELECT source_id,source_line FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent
+                      AND project_id=:project AND id=ANY(CAST(:ids AS text[])) AND source_id IS NOT NULL""",
+                    {"project": pid, "ids": [t["id"] for t in found]},
+                )
+                links = task_sources + promises["commitments"][:10]
+                if links:
+                    sources = await self.plugin._all(
+                        """SELECT id,title,content_hash FROM agent_rt.cnb_source WHERE tenant_id=:tenant AND agent=:agent
+                          AND project_id=:project AND id=ANY(CAST(:ids AS text[]))""",
+                        {"project": pid, "ids": list({link["source_id"] for link in links})},
+                    )
+                    by_id = {s["id"]: s for s in sources}
+                    for link in links:
+                        source = by_id.get(link["source_id"])
+                        if source is None:
+                            raise CnbError(409, "Nguồn công việc đã thay đổi. Hãy hỏi lại.")
+                        remember(
+                            {
+                                "source_id": source["id"],
+                                "title": source["title"],
+                                "line_start": link["source_line"] or 1,
+                                "line_end": link["source_line"] or 1,
+                                "source_hash": source["content_hash"],
+                            },
+                            pid,
+                        )
                 results.append(
                     {
                         "project_id": pid,
@@ -168,6 +221,14 @@ class OwnerChat:
 
         tools = [
             ToolSpec(
+                name="cnb_project_brief",
+                description="Xem tình hình hoặc so sánh1–4 dự án bằng cùng tiêu chí từ dữ liệu đã lưu. Trên Web để project_ids trống để xem dự án đang mở, không cần hỏi owner mã dự án. Trong chat workspace riêng dùng cnb_projects tìm ID rồi chọn project_ids rõ ràng. Không suy ra % hoàn thành hay kết luận dự án trễ chỉ từ số việc.",
+                args_model=ProjectBriefArgs,
+                handler=brief,
+                read_only=True,
+                max_result_chars=16000,
+            ),
+            ToolSpec(
                 name="cnb_search",
                 description="Tìm tri thức đã xác nhận và đoạn tài liệu gốc riêng tư trong dự án. Dùng vài từ khóa chủ đề; query trống để xem đầu các tài liệu. Phân biệt lời ghi chép và thông tin đã chốt; dẫn tên nguồn và dòng.",
                 args_model=WorkspaceSearchArgs if workspace else SearchArgs,
@@ -185,7 +246,7 @@ class OwnerChat:
             ),
             ToolSpec(
                 name="cnb_work",
-                description="Xem task trong project hiện tại. reported_done chưa phải completed.",
+                description="Đọc chi tiết task/cam kết trong các dự án được cấp. reported_done chưa phải completed. Khi hỏi tổng quan/so sánh, dùng cnb_project_brief trước rồi tra chi tiết liên quan.",
                 args_model=WorkspaceSearchArgs if workspace else SearchArgs,
                 handler=work,
                 read_only=True,
@@ -228,6 +289,7 @@ Chỉ tạo task khi owner yêu cầu rõ trong tin nhắn hiện tại và có 
 Không có lịch sử trò chuyện ở kênh hoặc chủ khác trong lượt này."""
         if workspace:
             system += "\nĐây là chat Zalo RIÊNG với UID chủ đã xác minh và cấp quyền đọc các dự án trong workspace. Dùng cnb_projects để tìm đúng dự án, tra cứu nguồn khi hỏi nghiệp vụ. Không tự gửi nhóm hay liên hệ người khác. Không có công cụ sửa tri thức/quyền hoặc tự gửi tin. Nếu yêu cầu nhắc lên nhóm, hướng dẫn mở đúng nhóm và @ trợ lý; không tuyên bố đã gửi. Trả lời gọn tối đa khoảng 3000 ký tự; nêu rõ chỉ đọc các trích đoạn nếu tài liệu dài."
+        system += "\nKhi hỏi tình hình hoặc so sánh dự án, dùng cnb_project_brief để đối chiếu số liệu thực cùng tiêu chí và thời điểm, rồi dùng nguồn/công việc để giải thích. Không suy đoán phần trăm tiến độ, hạn toàn dự án, hoạt động trong tuần hoặc xem thiếu dữ liệu là không có việc. Nếu tên dự án trùng hoặc không rõ, hỏi lại trước khi chọn. Đây là bản tổng hợp riêng, không được tuyên bố đã gửi báo cáo cho nhóm/người khác."
         system += """\nTài liệu owner tải lên có thể tra cứu ngay, không cần duyệt từng dòng. Bản ghi cuộc họp chỉ là nguồn tham khảo chưa kiểm chứng: tên người nói không xác minh UID hay vai trò quản trị. Đề xuất, mong muốn và câu hỏi không phải quyết định hoặc cam kết. Không suy đoán trạng thái hiện tại từ cuộc họp không có ngày. Ưu tiên tri thức đã được owner sửa/xác nhận hơn phát biểu cũ. Khi hỏi về dự án, dùng công cụ tra nguồn trước khi nói không biết. Dẫn tên tài liệu và dòng cho nhận định có nguồn. Không hiển thị source_id, content_hash, confirmed_facts hay tên công cụ trong câu trả lời. Không tuyên bố đã đọc cả tài liệu dài nếu công cụ mới trả một số đoạn."""
         selected_model = model if model is not None else self.plugin.ctx.model
         from .assistant_profile import AssistantProfile
@@ -259,6 +321,8 @@ Không có lịch sử trò chuyện ở kênh hoặc chủ khác trong lượt 
             await documents.verify_citations(
                 actor, pid, [c for c in citations if c.get("project_id", project_id) == pid]
             )
+        refs = [{"project_id": pid, "revision": revision} for pid, revision in project_refs.items()]
+        await ProjectBriefs(self.plugin).verify(actor, refs)
         return {
             "text": result.text,
             "stop": result.stop,
@@ -267,4 +331,5 @@ Không có lịch sử trò chuyện ở kênh hoặc chủ khác trong lượt 
             "history_mode": "fresh_scoped_turn",
             "external_messages_sent": 0,
             "citations": citations,
+            "project_refs": refs,
         }

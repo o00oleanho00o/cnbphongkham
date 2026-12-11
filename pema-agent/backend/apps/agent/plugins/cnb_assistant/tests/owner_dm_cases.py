@@ -141,7 +141,7 @@ class OwnerDMCases:
         sent = AsyncMock(return_value={"status": "provider_sent"})
         self.assertEqual((await OwnerDM(self.plugin).tick(model=model, send=sent))["status"], "provider_sent")
         tools = {t.name for t in model.requests[0].tools}
-        self.assertEqual(tools, {"cnb_projects", "cnb_search", "cnb_work", "cnb_read_source"})
+        self.assertEqual(tools, {"cnb_projects", "cnb_search", "cnb_work", "cnb_read_source", "cnb_project_brief"})
         rows = await self.plugin._all(
             "SELECT citations FROM agent_rt.cnb_owner_dm_reply WHERE tenant_id=:tenant AND agent=:agent", {}
         )
