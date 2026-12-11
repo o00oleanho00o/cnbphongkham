@@ -1,17 +1,17 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint: 11/12/2026, Asia/Ho_Chi_Minh.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint mới nhất: 12/12/2026, migration0014, Asia/Ho_Chi_Minh. Các mục bên dưới là lịch sử theo từng lát cắt, không phải tất cả release đã hoàn tất.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
 | A Audit/contracts | audit và ADR ban đầu xong; tiếp tục kiểm chứng khi tích hợp | Lead |
-| B Deployment | compose/profile/schema/auth độc lập đang chạy; backup/restore chưa kiểm chứng | Lead |
-| C Zalo/identity | strict admission, auth BFF/JWKS, Channels mapping/allowlist UI, identity verify/revoke UI đã có; live UAT còn thiếu | Lead |
-| D Second Brain | text/transcript + evidence/fact/review/correction/delete + UI đã có; file parsing/consolidation còn thiếu | Lead |
-| E Work/cases | request intake/task transition/inbox/owner chat đã có; commitments/case/scheduler còn thiếu | Lead |
-| F Dashboard | project scope, context/memory/work/people/inbox/chat/reports/channels; browser Channels/Identity/Reports + 5 viewport qua | Lead |
-| G Jobs/reports | private report có dedupe/invalidation; scheduler và delivery chưa có | Lead |
-| H Integration | 51/51 CNB PASS; 5/5 strict connector PASS ở checkpoint trước; live NOT RUN | Lead |
+| B Deployment | local/LAN8091, migration0014 và auth độc lập healthy; backup/restore chưa kiểm chứng | Lead |
+| C Zalo/identity | owner chung, UID/consent, discovery/onboarding; AgentTest giới thiệu/thông báo/ghi lịch đã live PASS, DM thật còn cần bật quyền/UAT | Lead |
+| D Second Brain | tài liệu riêng dùng ngay, locator/citations, optional batch review/correction/delete; hai transcript và Web/model thật đã kiểm; parser/consolidation còn thiếu | Lead |
+| E Work/cases | intake/task/reported_done/owner review/commitments; browser báo xong→report invalidated PASS; bounded cases còn thiếu | Lead |
+| F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
+| G Jobs/reports | one-shot private reminders qua restart và private report invalidation; recurring digest, report delivery và publication workflow còn thiếu | Lead |
+| H Integration | full134/134 PASS81.139s, strict5/5 ở checkpoint trước; Web/model thật trả số việc đúng; private DM comparison mới synthetic PASS | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -220,3 +220,13 @@ Fixture theo schema cuối đã nhận signed callback, thực hiện3modelcalls
 Toàn bộ5containers,3volumes vànetwork của cnb-brief-ui-check đã được teardown cùng cả override/profileconnector; browserfixture đã đóng vàviewportreset. Shell fix f49887cc đã commit riêng. Feature+docs sẵn sàng commit; main vẫn0013 ở thời điểm này. Bước triển khai tiếp là runner chỉ apply0014, recreateassistant giữphiên/volumes, health/runtime và Web smoke. Không tự cấp DM grant hoặc testgửi Zalo thật. Không mergebase/forcepush.
 
 Giới hạn còn rõ: report artifact cũ còn ID/trạng thái kỹ thuật; tên kỳ chưa lọc hoạt động tuần/tháng, chưa gửi report/digest hay DM-to-group. Đây là phần tiếp theo, cùng bounded interview case/research và backup/retention gates. Heartbeat đang hoạt động, không tạo coordinator thứ hai.
+
+## Triển khai0014 và kiểm thử Model thật — 12/12/2026
+
+Main đã chạy code890d3fbf và shellf49887cc trên imagea65b0674384b65221d5c107494cd49f82733ede375d03b464f311dd83993a0a5. Runner chỉ apply0014_private_project_refs.sql sau0013; không sửa/checksum hoặc chạy lại SQL cũ. Assistant/Postgres/Zalo healthy, LAN /health trả200/statusok. Reminder heartbeat còn mới, không lỗi. Không bật DM thật:0grant đang hiệu lực; phiên/volumes/Model config được giữ, không thao tác hệ thống production.
+
+Main Web đã mở được Reports mới và đếm đúng dữ liệu hiện có. AI Chat hỏi số việc của dự án đang mở với Model thật: trả1việc chưa xác nhận,0báoxong,0quáhạn, có thời điểm01:31:53 ngày12/12. Đối chiếu database và Web đều1; sau hỏi database vẫn1, không tạo task. Reload→AI Chat→chọn lượt kiểm thử còn nguyên câu trả lời. Tab17đã đóng, console errors empty. Không ghi tên/ID/quote tài liệu hoặc screenshot thật vào Git. Đây là live Web/model UAT cho số liệu một dự án; không phải live Zalo DM/comparison UAT.
+
+Full134/134PASS81.139s, Ruff F/I và finalbuild PASS. Synthetic DM comparison dùng actual signed ingress/DB/worker/OpenAI SSE protocol/USER route với external model và Zalo giả lập; replay không tăng3modelcalls/1send, scope_checked=true và2refs persisted. Browser so sánh/drilldown/report invalidation và5viewports đã kiểm ở fixture riêng. Fixture đã teardown đủ5containers/3volumes/network; không còn browser/test process chờ dọn.
+
+Next: làm report artifact dễ đọc và đúng kỳ hoạt động trước khi gửi qua DM; rồi bounded publication từ DM sang nhóm đã chọn, theo dõi/hỏi người cụ thể bằng case có expiry/budget. Giữ group/private boundary, explicit audience review và unknown không retry. Recurring digest, research opt-in, full retention/backup/restore vẫn là gate mở. Không gọi toàn bộ sản phẩm complete. Heartbeat44f0987f-4df6-4ba4-8c33-90be1a96bed9 tiếp tục, leaseowner zalo-integration-2010; không tạo worker/automation trùng. Commit/push integration branch sau checkpoint, không mergebase/forcepush.
