@@ -48,7 +48,9 @@ class GroupReplies:
             return f"Mình là {name}. Vai trò của mình là {role.rstrip('.')}. Trong nhóm, mình chỉ chia sẻ thông tin đã được chủ workspace cho phép. Bạn cần mình hỗ trợ việc gì?"
         lines = [line.strip() for line in note.splitlines() if line.strip()][:40]
         fallback = (
-            "Mình chưa có thông tin đã được duyệt để trả lời câu hỏi này. Chủ tài khoản sẽ cần kiểm tra thêm."
+            "Mình chưa có thông tin được phép chia sẻ phù hợp để trả lời trong nhóm. "
+            "Chủ workspace có thể hỏi riêng tại AI Chat trên Web hoặc bật chat riêng Zalo trong Thiết lập trợ lý. "
+            "Muốn trả lời cho cả nhóm, hãy cập nhật nội dung chia sẻ ở Nhóm Zalo & trả lời trên Web."
         )
         if not lines:
             return fallback
