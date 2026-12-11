@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_app.auth import ADMIN, Principal
 
+from .connector_auth import ConnectorAdmin
 from .domain import CnbError
 from .memory import MemoryService
 from .people import PeopleService
@@ -101,11 +103,22 @@ class IdentityBody(Body):
     confirm_ownership: bool = False
 
 
+class ConnectorAccountBody(Body):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,57}$")
+    label: str = Field(min_length=1, max_length=100)
+
+
+class ConnectorListenBody(Body):
+    listen_group_ids: list[str] = Field(default_factory=list, max_length=1000)
+    listen_user_ids: list[str] = Field(default_factory=list, max_length=1000)
+
+
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     memory = MemoryService(plugin)
     work_service = WorkService(plugin)
     people_service = PeopleService(plugin)
+    connector_admin = ConnectorAdmin(plugin.ctx)
 
     def actor(request: Request, project_id: str | None = None):
         principal = getattr(request.state, "principal", None)
@@ -245,5 +258,57 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/tasks")
     async def tasks(request: Request, state: str = "", project_id: str | None = None) -> dict[str, Any]:
         return {"tasks": await guarded(plugin.tasks(actor(request, project_id), state, project_id))}
+
+    @router.get("/connector/accounts")
+    async def connector_accounts(request: Request):
+        return {"accounts": await guarded(connector_admin.call(actor(request), "GET", "/accounts"))}
+
+    @router.post("/connector/accounts", status_code=201)
+    async def connector_create(body: ConnectorAccountBody, request: Request):
+        return await guarded(
+            connector_admin.call(
+                actor(request), "POST", "/accounts", {**body.model_dump(), "channel": "zalo_personal"}
+            )
+        )
+
+    @router.patch("/connector/accounts/{account_id}/listen")
+    async def connector_listen(account_id: str, body: ConnectorListenBody, request: Request):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "account_id không hợp lệ.")
+        return await guarded(
+            connector_admin.call(
+                actor(request),
+                "PATCH",
+                "/accounts/" + account_id,
+                {
+                    **body.model_dump(),
+                    "respond_to_groups": False,
+                    "group_allowlist": {"mode": "list", "group_ids": []},
+                    "allowlist": {"mode": "list", "user_ids": []},
+                    "auto_accept_friends": False,
+                    "auto_react_enabled": False,
+                },
+            )
+        )
+
+    @router.get("/connector/bridge")
+    async def connector_bridge(request: Request):
+        return await guarded(connector_admin.call(actor(request), "GET", "/bridge"))
+
+    @router.post("/connector/accounts/{account_id}/qr")
+    async def connector_qr_start(account_id: str, request: Request):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "account_id không hợp lệ.")
+        return await guarded(
+            connector_admin.call(actor(request), "POST", "/accounts/" + account_id + "/login")
+        )
+
+    @router.get("/connector/accounts/{account_id}/qr")
+    async def connector_qr_status(account_id: str, request: Request):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "account_id không hợp lệ.")
+        return await guarded(
+            connector_admin.call(actor(request), "GET", "/accounts/" + account_id + "/login/status")
+        )
 
     return router

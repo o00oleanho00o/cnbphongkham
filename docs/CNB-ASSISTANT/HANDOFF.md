@@ -8,6 +8,8 @@ Start: `docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-ag
 
 Foundation tests isolated DB: 17/17 PASS sau sửa query CAST nullable parameter. Dashboard/API chỉ owner, respond luôn false; generic customer chat không được dispatch. R0.2/R0.3 backend đã commit; UI đang hoàn tất build verification với Context Studio, Memory Explorer, Work và People panels.
 
+Latest full CNB suite: 25/25 PASS, 11.173s; connector strict admission suite: 5/5 PASS, 0.008s. Standalone issuer/JWKS adapter is implemented and tested against connector verifier with mocked transport; optional connector profile is configured but not started. QR/live account use remains operator-only UAT and is not a passing test. Main owner :8091 still unconfigured.
+
 Manual recovery: đọc RESUME_PROMPT và PROGRESS, kiểm tra git status/log, `.local/cnb-assistant/coordinator-lease.json`, tiến trình Docker/tool sessions. Không tạo coordinator thứ hai khi lease hiệu lực. Khi hết lease và không có lượt chính đang chạy, nhận lock độc quyền, ghi lease mới rồi tiếp tục next atomic task. Không reset dirty files; không lặp migration đã chạy; không spawn worker không có API.
 
 Actual baseline: compile exit 0 khi pycache đặt /tmp; unittest discovery 0 tests. Live UAT chưa chạy. Cần bổ sung test security/replay/API và smoke deployment độc lập.

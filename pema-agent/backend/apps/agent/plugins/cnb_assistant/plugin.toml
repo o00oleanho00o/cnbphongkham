@@ -4,6 +4,12 @@ description = "CNB Assistant: scoped evidence, projects, people and reviewed wor
 api = 1
 max_body_kb = 1100
 
+[user_config.connector_admin_enabled]
+type = "boolean"
+title = "Standalone connector admin"
+description = "Off until the dedicated connector profile and privacy gates are configured."
+default = false
+
 [migrations]
 dir = "migrations"
 prefix = "cnb_"

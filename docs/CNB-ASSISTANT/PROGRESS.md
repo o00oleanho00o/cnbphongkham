@@ -34,3 +34,5 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 
 - Zalo connector now has opt-in `STRICT_ADMISSION`: explicit `listen_user_ids` and `listen_group_ids` are separate from response allowlists. Unknown DM/group exits before contacts, receipts, observation or outbox. Provider source timestamp is preserved when present and remains empty when absent; receipt time is assigned only by CNB ingress.
 - Synthetic connector tests: 5/5 PASS. Legacy connector defaults remain unchanged. CNB compose still does not enable live Zalo because standalone owner auth/JWKS, QR UAT and connector capability checks are unfinished; no live credential was added.
+
+Standalone auth adapter now implemented: short-lived Ed25519 CNB owner JWT, public JWKS, authenticated fixed-route connector BFF and optional internal-only connector compose service. Full CNB suite 25/25 PASS including compatibility against the connector's real verifier with mocked JWKS. CNB rebuild/migration/health passed. Live connector service still not started and QR remains operator UAT. Next: Channels UI and request/intake processing, bounded reporting/case integration.

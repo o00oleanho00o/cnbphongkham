@@ -43,3 +43,7 @@ Project scope correction: UI is split into project-selected tabs instead of sile
 CNB integration suite after deletion/correction/filter gates: **21/21 PASS**, 11.517s. Source deletion removes fact history, derived tasks and their inbox entries; fabricated quote/cross-project source read is rejected; duplicate extraction cannot overwrite owner correction; task filter and group/DM type mismatch fail closed.
 
 Connector opt-in strict admission added: `STRICT_ADMISSION=true` forces explicit listen DM/group lists before contacts, receipts, observer or outbox receive the body; legacy default unchanged. Synthetic connector suite: **5/5 PASS**, 0.008s, including absent/provider timestamp handling. No live Zalo call.
+
+Standalone auth adapter + full CNB suite: **25/25 PASS**, 11.173s. The extra test verifies an Ed25519 CNB owner token with the actual independent Zalo connector verifier using a synthetic JWKS transport. Customer/group owner token issuance is denied, JWT lifetime is 60 seconds, and public JWKS contains no private key. `--profile connector config --quiet` succeeds. The connector profile has not been started, and no QR/live account action was performed.
+
+After adding connector BFF routes and profile config, CNB image rebuild/migration smoke completed successfully. Assistant is healthy and `/health` returns `{"status":"ok"}`. No Clinic container was changed.

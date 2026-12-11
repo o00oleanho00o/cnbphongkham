@@ -249,7 +249,7 @@ def connector_hook_routes(plugin: ConnectorsPlugin) -> APIRouter:
                     user_id=body.user_id,
                     answered=body.answered,
                     at=_moment(body.at),
-                    metadata={**body.metadata, "source_at": body.at},
+                    metadata={**body.metadata, "source_at": body.metadata.get("source_at", body.at)},
                 )
             )
             return {

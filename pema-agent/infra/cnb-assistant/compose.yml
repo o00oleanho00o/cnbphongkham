@@ -52,9 +52,37 @@ services:
       retries: 10
     restart: "no"
 
+  # Operator-only opt-in. No published port, no account/login until configured on the owner Web.
+  zalo:
+    profiles: [connector]
+    build:
+      context: ../../connectors/zalo
+      dockerfile: Dockerfile
+    image: cnb-assistant-zalo:local
+    environment:
+      AGENT_URL: http://assistant:8088
+      CALLBACK_URL: http://zalo:8089
+      CONNECTOR_NAME: zalo
+      CONNECTOR_KEY: ${CNB_CONNECTOR_KEY:-}
+      ZALO_SECRET_KEY: ${CNB_ZALO_SECRET:-}
+      CRM_JWKS_URL: http://assistant:8088/v1/hooks/cnb_assistant/jwks
+      SSO_ISSUER: cnb-assistant
+      SSO_AUDIENCE: cnb-zalo-admin
+      STRICT_ADMISSION: "true"
+    networks: [cnb]
+    volumes: [cnb-zalo:/data]
+    read_only: true
+    tmpfs: [/tmp:size=128m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      assistant: {condition: service_healthy}
+    restart: "no"
+
 volumes:
   cnb-postgres:
   cnb-home:
+  cnb-zalo:
 
 networks:
   cnb:

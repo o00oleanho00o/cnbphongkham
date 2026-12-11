@@ -322,48 +322,111 @@ class Integration(unittest.IsolatedAsyncioTestCase):
     async def test_source_delete_removes_derived_memory_work_and_inbox(self):
         memory = MemoryService(self.plugin)
         work = WorkService(self.plugin)
-        source = await self.plugin.source(self.owner, {'project_id':self.project['id'],'title':'Disposable source','body':'Synthetic action line'})
-        fact = await memory.propose_fact(self.owner,self.project['id'],{'source_id':source['id'],'line':1,'quote':'Synthetic action line','statement':'Action claim'})
-        await memory.review_fact(self.owner,self.project['id'],fact['id'],{'revision':1,'status':'confirmed','reason':'review'})
-        task = await work.create_task(self.owner,self.project['id'],{'title':'Derived work','source_id':source['id'],'line':1,'quote':'Synthetic action line'})
-        await work.change_task(self.owner,self.project['id'],task['id'],{'revision':1,'state':'reported_done','reason':'synthetic evidence'})
-        await memory.delete_source(self.owner,self.project['id'],source['id'],1)
-        self.assertEqual((await memory.facts(self.owner,self.project['id']))['facts'],[])
-        self.assertEqual(await self.plugin.tasks(self.owner),[])
-        self.assertEqual(await self.plugin.inbox(self.owner),[])
-        self.assertEqual(await memory.history(self.owner,self.project['id'],fact['id']),[])
+        source = await self.plugin.source(
+            self.owner,
+            {"project_id": self.project["id"], "title": "Disposable source", "body": "Synthetic action line"},
+        )
+        fact = await memory.propose_fact(
+            self.owner,
+            self.project["id"],
+            {
+                "source_id": source["id"],
+                "line": 1,
+                "quote": "Synthetic action line",
+                "statement": "Action claim",
+            },
+        )
+        await memory.review_fact(
+            self.owner,
+            self.project["id"],
+            fact["id"],
+            {"revision": 1, "status": "confirmed", "reason": "review"},
+        )
+        task = await work.create_task(
+            self.owner,
+            self.project["id"],
+            {"title": "Derived work", "source_id": source["id"], "line": 1, "quote": "Synthetic action line"},
+        )
+        await work.change_task(
+            self.owner,
+            self.project["id"],
+            task["id"],
+            {"revision": 1, "state": "reported_done", "reason": "synthetic evidence"},
+        )
+        await memory.delete_source(self.owner, self.project["id"], source["id"], 1)
+        self.assertEqual((await memory.facts(self.owner, self.project["id"]))["facts"], [])
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+        self.assertEqual(await self.plugin.inbox(self.owner), [])
+        self.assertEqual(await memory.history(self.owner, self.project["id"], fact["id"]), [])
 
     async def test_source_quote_and_cross_project_access_are_rejected(self):
         memory = MemoryService(self.plugin)
-        source = await self.plugin.source(self.owner,{'project_id':self.project['id'],'title':'Private source','body':'Allowed quote'})
+        source = await self.plugin.source(
+            self.owner, {"project_id": self.project["id"], "title": "Private source", "body": "Allowed quote"}
+        )
         with self.assertRaises(CnbError):
-            await memory.propose_fact(self.owner,self.project['id'],{'source_id':source['id'],'line':1,'quote':'fabricated','statement':'bad'})
-        other = await self.plugin.create_project(self.owner,{'title':'Other scope'})
+            await memory.propose_fact(
+                self.owner,
+                self.project["id"],
+                {"source_id": source["id"], "line": 1, "quote": "fabricated", "statement": "bad"},
+            )
+        other = await self.plugin.create_project(self.owner, {"title": "Other scope"})
         with self.assertRaises(CnbError) as denied:
-            await memory.source(self.owner,other['id'],source['id'])
-        self.assertEqual(denied.exception.status,404)
+            await memory.source(self.owner, other["id"], source["id"])
+        self.assertEqual(denied.exception.status, 404)
 
     async def test_owner_correction_wins_reimport_and_stale_review(self):
         memory = MemoryService(self.plugin)
-        source = await self.plugin.source(self.owner,{'project_id':self.project['id'],'title':'Memory','body':'Original claim'})
-        values = {'source_id':source['id'],'line':1,'quote':'Original claim','statement':'Original claim'}
-        fact = await memory.propose_fact(self.owner,self.project['id'],values)
-        await memory.review_fact(self.owner,self.project['id'],fact['id'],{'revision':1,'status':'confirmed','statement':'Owner corrected truth','reason':'correction'})
-        duplicate = await memory.propose_fact(self.owner,self.project['id'],values)
-        self.assertTrue(duplicate['duplicate'])
-        self.assertEqual((await memory.facts(self.owner,self.project['id']))['facts'][0]['statement'],'Owner corrected truth')
+        source = await self.plugin.source(
+            self.owner, {"project_id": self.project["id"], "title": "Memory", "body": "Original claim"}
+        )
+        values = {
+            "source_id": source["id"],
+            "line": 1,
+            "quote": "Original claim",
+            "statement": "Original claim",
+        }
+        fact = await memory.propose_fact(self.owner, self.project["id"], values)
+        await memory.review_fact(
+            self.owner,
+            self.project["id"],
+            fact["id"],
+            {
+                "revision": 1,
+                "status": "confirmed",
+                "statement": "Owner corrected truth",
+                "reason": "correction",
+            },
+        )
+        duplicate = await memory.propose_fact(self.owner, self.project["id"], values)
+        self.assertTrue(duplicate["duplicate"])
+        self.assertEqual(
+            (await memory.facts(self.owner, self.project["id"]))["facts"][0]["statement"],
+            "Owner corrected truth",
+        )
         with self.assertRaises(CnbError) as stale:
-            await memory.review_fact(self.owner,self.project['id'],fact['id'],{'revision':1,'status':'confirmed','reason':'stale'})
-        self.assertEqual(stale.exception.status,409)
+            await memory.review_fact(
+                self.owner,
+                self.project["id"],
+                fact["id"],
+                {"revision": 1, "status": "confirmed", "reason": "stale"},
+            )
+        self.assertEqual(stale.exception.status, 409)
 
     async def test_project_task_filter_and_thread_type_do_not_cross_scope(self):
-        task = await WorkService(self.plugin).create_task(self.owner,self.project['id'],{'title':'Scoped task'})
-        other = await self.plugin.create_project(self.owner,{'title':'Other project'})
-        self.assertEqual(await self.plugin.tasks(self.owner,project_id=other['id']),[])
-        self.assertEqual((await self.plugin.tasks(self.owner,project_id=self.project['id']))[0]['id'],task['id'])
+        task = await WorkService(self.plugin).create_task(
+            self.owner, self.project["id"], {"title": "Scoped task"}
+        )
+        other = await self.plugin.create_project(self.owner, {"title": "Other project"})
+        self.assertEqual(await self.plugin.tasks(self.owner, project_id=other["id"]), [])
+        self.assertEqual(
+            (await self.plugin.tasks(self.owner, project_id=self.project["id"]))[0]["id"], task["id"]
+        )
         await self.conversation(is_group=True)
-        denied = await self.plugin.accept(InboundMessage('zalo-test','synthetic-group','u1','bad-thread','body',{}))
-        self.assertFalse(denied['accepted'])
+        denied = await self.plugin.accept(
+            InboundMessage("zalo-test", "synthetic-group", "u1", "bad-thread", "body", {})
+        )
+        self.assertFalse(denied["accepted"])
 
 
 if __name__ == "__main__":

@@ -25,3 +25,6 @@ enabled = ["web", "cnb_assistant", "connectors"]
 
 [plugins.connectors]
 require_durable_ingress = true
+
+[plugins.cnb_assistant]
+connector_admin_enabled = true

@@ -7,5 +7,5 @@ function New-CnbSecret {
     try { $rng.GetBytes($bytes); return -join ($bytes | ForEach-Object { $_.ToString('x2') }) }
     finally { $rng.Dispose() }
 }
-@("CNB_PG_PASSWORD=$(New-CnbSecret)", "CNB_APP_PASSWORD=$(New-CnbSecret)", 'CNB_PORT=8091') | Set-Content -LiteralPath $envPath -Encoding ascii
+@("CNB_PG_PASSWORD=$(New-CnbSecret)", "CNB_APP_PASSWORD=$(New-CnbSecret)", 'CNB_PORT=8091', "CNB_ZALO_SECRET=$(New-CnbSecret)", 'CNB_CONNECTOR_KEY=') | Set-Content -LiteralPath $envPath -Encoding ascii
 Write-Output 'Created private .env. Start: docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml up -d --build'

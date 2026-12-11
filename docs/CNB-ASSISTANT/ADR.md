@@ -17,3 +17,7 @@ R0.1 được đánh dấu partial cho tới standalone connector auth/QR, stric
 ## ADR-003 — Phát triển và recovery
 
 Thực hiện tuần tự vì toolset không có subagent API. Không giả lập workers. Operator đã cho phép checkpoint 30 phút; dùng heartbeat gắn chat nếu tool chấp nhận, không cron/workaround. Lease/lock local nằm `.local/cnb-assistant/` (Git ignore). Checkpoint mọi unit/commit. Không scheduler sản phẩm nào được phép launch Codex.
+
+## ADR-004 — Connector admin độc lập
+
+CNB plugin giữ Ed25519 private key được mã hóa trong plugin storage, công khai JWKS ở `/v1/hooks/cnb_assistant/jwks`. Owner bearer session được kiểm tra trước khi BFF gọi các route Zalo admin cố định bằng JWT 60 giây (iss cnb-assistant, aud cnb-zalo-admin). Không trả JWT/service key ra trình duyệt, không dùng Clinic issuer. Connector ở network CNB, không publish port và chỉ chạy khi operator bật compose profile `connector`; STRICT_ADMISSION buộc allowlist nội dung trước mọi contact/outbox side effect. Live response vẫn khóa. QR routes chuyển tới API `/login` và `/login/status` hiện hữu, không dựng mã QR giả.
