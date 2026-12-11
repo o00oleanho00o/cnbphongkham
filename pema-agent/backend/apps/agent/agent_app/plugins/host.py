@@ -174,6 +174,10 @@ class CaseService(Protocol):
 
     async def room_today(self, plugin: str, kind: str, channel: str, user_id: str) -> int: ...
 
+    async def runtime_for(self, plugin: str, kind: str) -> dict[str, Any]: ...
+
+    async def read_for(self, plugin: str, kind: str, case_id: int) -> CaseRecord | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class Cases:
@@ -207,6 +211,14 @@ class Cases:
         """Messages a case of ``kind`` may still send this person today, by the engine's own count: a node
         that checks it before a turn never leaves the turn waiting on the cap."""
         return await self.service.room_today(self.plugin, kind, channel, user_id)
+
+    async def runtime(self, kind: str) -> dict[str, Any]:
+        """Read the engine switch/attachment without enabling it or running a node."""
+        return await self.service.runtime_for(self.plugin, kind)
+
+    async def read(self, kind: str, case_id: int) -> CaseRecord | None:
+        """Read a live or closed record of this plugin's kind, inside the engine's DB scope."""
+        return await self.service.read_for(self.plugin, kind, case_id)
 
 
 class PluginContext:

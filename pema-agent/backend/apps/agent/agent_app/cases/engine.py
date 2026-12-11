@@ -196,6 +196,17 @@ class CaseEngine:
         cap = min(spec.budget.per_person_per_day, self._config().per_person_per_day)
         return max(0, cap - await self._sent_today(channel, user_id, self._clock()))
 
+    async def runtime_for(self, plugin: str, kind: str) -> dict[str, Any]:
+        self._spec(plugin, kind)
+        return {
+            "enabled": self._config().enabled,
+            "attached": self._proactive is not None and self._session_for is not None,
+        }
+
+    async def read_for(self, plugin: str, kind: str, case_id: int) -> CaseRecord | None:
+        self._spec(plugin, kind)
+        return await self._store.get_for(plugin, kind, case_id)
+
     # --- an admin ---
 
     async def wake_by_hand(self, case_id: int) -> bool:

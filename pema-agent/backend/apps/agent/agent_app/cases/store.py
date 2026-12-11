@@ -33,6 +33,8 @@ class CaseStore(Protocol):
 
     async def get(self, case_id: int) -> CaseRecord | None: ...
 
+    async def get_for(self, plugin: str, kind: str, case_id: int) -> CaseRecord | None: ...
+
     async def live(self, kind: str, key: str) -> CaseRecord | None: ...
 
     async def waiting_in_chat(self, channel: str, conversation_id: str) -> list[CaseRecord]: ...
@@ -97,6 +99,10 @@ class InMemoryCaseStore:
     async def get(self, case_id: int) -> CaseRecord | None:
         row = self._rows.get(case_id)
         return None if row is None else row[1]
+
+    async def get_for(self, plugin: str, kind: str, case_id: int) -> CaseRecord | None:
+        row = self._rows.get(case_id)
+        return row[1] if row is not None and row[0] == plugin and row[1].kind == kind else None
 
     async def live(self, kind: str, key: str) -> CaseRecord | None:
         return next(
@@ -336,6 +342,13 @@ class PostgresCaseStore:
 
     async def get(self, case_id: int) -> CaseRecord | None:
         return await self._one("load a case", _GET, {"id": case_id})
+
+    async def get_for(self, plugin: str, kind: str, case_id: int) -> CaseRecord | None:
+        return await self._one(
+            "load a plugin's case",
+            sql(str(_GET) + " AND plugin = :plugin AND kind = :kind"),
+            {"id": case_id, "plugin": plugin, "kind": kind},
+        )
 
     async def live(self, kind: str, key: str) -> CaseRecord | None:
         return await self._one("find a live case", _LIVE, {"kind": kind, "key": key})
