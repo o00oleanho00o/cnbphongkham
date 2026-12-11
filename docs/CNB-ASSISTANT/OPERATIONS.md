@@ -26,3 +26,11 @@ Backup database plus authorized original document storage/config manifests; encr
 
 ## Codex recovery is separate
 No production assistant job should launch Codex. The optional Codex supervisor is a development-session feature only if supported and explicitly authorized. Otherwise use checkpoint docs/manual resume.
+
+## Implemented private reminders — 12/12/2026
+
+One-shot reminders use `0013_private_reminders.sql` and the opt-in `reminders_enabled` plugin setting (false by default; true in the dedicated CNB profile). Use the supported plugin migration runner before starting the new image. Do not recreate a migration0012 assistant with a0013 image before migration. Full stack commands and UAT steps: `pema-agent/infra/cnb-assistant/README.md`. Earlier default briefing schedules above remain proposed, not enabled.
+
+Authenticated Lịch & nhắc hẹn exposes runtime heartbeat/error, pending/readiness/provider_sent/unknown/blocked/expired/canceled and revisions. Worker polls every3seconds, sends at most one occurrence per tick, and expires occurrences more than15minutes late. New Zalo reminders require a verified owner UID and an explicit DM grant covering the due time. Any grant revision change blocks the previous intent. A new grant does not silently resurrect it. Cancel before send; acknowledge only records Web review and never claims delivery or triggers resend.
+
+Recovery: inspect migration/image, worker heartbeat and existing occurrence before creating a replacement. Inspect the destination chat if result is unknown; do not blind retry. Start/stop keeps named CNB volumes and credentials. Recurring briefing, backup/restore acceptance and staff/case outbound are still open release gates. Fixture teardown must use the same compose project/override and `--profile connector down -v --remove-orphans`; never apply fixture teardown to the main project.

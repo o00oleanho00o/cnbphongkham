@@ -25,6 +25,7 @@ from .owner_conversations import OwnerConversations
 from .people import PeopleService
 from .plugin import CnbPlugin
 from .processing import ProcessingService
+from .reminders import ReminderService
 from .reports import ReportService
 from .work import WorkService
 
@@ -227,6 +228,20 @@ class OwnerDMBody(Body):
     revision: int = Field(ge=0)
 
 
+class ReminderBody(Body):
+    title: str = Field(min_length=1, max_length=500)
+    project_id: str = Field(default="", max_length=128)
+    remind_at: AwareDatetime
+    timezone: str = Field(default="Asia/Ho_Chi_Minh", max_length=64)
+    route: Literal["web", "zalo"] = "web"
+    identity_id: str | None = Field(default=None, max_length=128)
+    request_id: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class ReminderCancel(Body):
+    revision: int = Field(ge=1)
+
+
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     memory = MemoryService(plugin)
@@ -266,6 +281,35 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/dashboard")
     async def dashboard(request: Request) -> dict[str, Any]:
         return await guarded(plugin.dashboard(actor(request)))
+
+    @router.get("/reminders")
+    async def reminders(request: Request, project_id: str = "", state: str = "", page: int = 0):
+        if state not in {
+            "",
+            "pending",
+            "web_ready",
+            "provider_sent",
+            "unknown",
+            "blocked",
+            "expired",
+            "canceled",
+        }:
+            raise HTTPException(422, "Trạng thái nhắc không hợp lệ.")
+        return await guarded(
+            ReminderService(plugin).list(actor(request), project_id=project_id, status=state, page=page)
+        )
+
+    @router.post("/reminders", status_code=201)
+    async def create_reminder(body: ReminderBody, request: Request):
+        return await guarded(ReminderService(plugin).create(actor(request), body.model_dump()))
+
+    @router.post("/reminders/{reminder_id}/cancel")
+    async def cancel_reminder(reminder_id: str, body: ReminderCancel, request: Request):
+        return await guarded(ReminderService(plugin).cancel(actor(request), reminder_id, body.revision))
+
+    @router.post("/reminders/{reminder_id}/acknowledge")
+    async def acknowledge_reminder(reminder_id: str, body: ReminderCancel, request: Request):
+        return await guarded(ReminderService(plugin).acknowledge(actor(request), reminder_id, body.revision))
 
     @router.get("/workspace-owner")
     async def workspace_owner(request: Request):

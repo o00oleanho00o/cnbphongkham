@@ -9,6 +9,7 @@ from .group_replies import GroupReplies
 from .owner_dm import OwnerDM
 from .plugin import CnbPlugin
 from .processing import ProcessingService
+from .reminders import ReminderWorker
 from .routes import routes
 
 
@@ -17,6 +18,8 @@ def register(ctx: PluginContext) -> None:
     ctx.provide("cnb-assistant", plugin)
     ctx.register_routes(routes(plugin))
     ctx.register_routes(public_routes(ConnectorAdmin(ctx)), kind="hooks")
+    if ctx.config.get("reminders_enabled",False):
+        ctx.register_job("reminders",ReminderWorker(plugin).run)
     if ctx.config.get("owner_dm_enabled",False):
         ctx.register_job("owner-dm", OwnerDM(plugin).run)
     if ctx.config.get("background_intake_enabled", False):

@@ -85,3 +85,22 @@ Sau bật, nhắn trực tiếp `Xin chào`, `Dự án <tên> thế nào?`, ho�
 Retention mặc định30ngày (1–365): raw DM, câu trả lời và việc tạo trực tiếp từ tin hết hạn bị xóa; việc Web độc lập không theo policy này. Tin đã gửi trên Zalo không tự thu hồi. Feature flag server `owner_dm_enabled` bật trong dedicated profile; mọi UID vẫn default off đến khi có Web consent. Không cần API key mới ngoài Model đã cấu hình.
 
 UAT11/12:103integration/unit,13focused DM sau sửa default,5strict connector tests PASS; browser7ngày/14ngày→reload/tắt +5viewports PASS. Signed ingress→worker→real DB→dedicated route→fake provider tạo1task/1USER send, replay không trùng. Live DM/LLM Zalo chưa nghiệm thu; owner tự bật quyền thật trước. Main0012 applied một lần, không rerun SQL tay.
+
+### Nhắc hẹn riêng một lần (migration0013)
+
+Cập nhật này thay các mô tả scheduler cũ phía trên cho riêng nhắc hẹn một lần. Recurring briefing/digest và gửi từ DM sang nhóm vẫn chưa có.
+
+Mở **Lịch & nhắc hẹn** → nhập nội dung → Ngày nhắc/Giờ nhắc/Múi giờ → chọn **Web** hoặc **Chat Zalo riêng của bạn + lưu Web** → **Đặt nhắc riêng**. Cá nhân không cần chọn dự án. Chọn Zalo cần nick owner đã xác minh và quyền chat riêng tại Thiết lập trợ lý còn hiệu lực qua giờ nhắc. Có thể nhắn riêng `nhắc tôi sau10phút uống nước` hoặc `nhắc tôi ngày mai8h kiểm tra báo cáo`. Lệnh `lên lịch...` chỉ ghi công việc; không tự đặt reminder.
+
+Web đến giờ hiện trong Hôm nay, không có browser push. **Đã xem** cất khỏi Hôm nay, vẫn giữ lịch sử; không biến unknown thành gửi thành công. **Hủy nhắc** chỉ áp dụng nhắc chưa gửi, không thu hồi tin Zalo. Zalo kiểm tra lại quyền trước gửi, grant revision thay đổi sẽ chặn nhắc cũ; không tự sống lại khi bật quyền mới. Quá giờ15phút chuyển Quá giờ nhắc. Unknown cần kiểm tra chat trước khi tạo thay thế, không tự retry. Nhắc tạo từ DM bị xóa theo retention của tin gốc; Web reminder độc lập giữ theo project.
+
+Profile CNB bật `reminders_enabled`, plugin default false. Dùng migration runner hỗ trợ trước khi recreate assistant image mới; không chạy SQL cũ thủ công. Từ repo root:
+
+```powershell
+docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml build migrate
+docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml run --rm --no-deps migrate
+docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml up -d --no-deps assistant
+Invoke-RestMethod http://localhost:8091/health
+```
+
+Giữ volumes/home/keys; không chạy down -v trên main. Web hiển thị nhịp worker và lỗi; nếu chưa có nhịp gần đây, chưa tạo nhắc mới trên màn đó. Backup/restore và live Zalo reminder UAT còn mở. Không cần API key mới.

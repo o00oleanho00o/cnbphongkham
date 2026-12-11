@@ -36,3 +36,9 @@ type = "boolean"
 title = "Private verified owner Zalo chat"
 description = "Requires separate Web consent per verified owner UID, retention and expiry. No group routing."
 default = false
+
+[user_config.reminders_enabled]
+type = "boolean"
+title = "Private scheduled reminders"
+description = "Explicit owner requests only. Web copy or verified private Zalo; no group/staff destination."
+default = false

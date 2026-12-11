@@ -38,3 +38,11 @@ API 89-test suite PASS; live AgentTest23:24–23:25 đã thấy thông báo synt
 
 ## Owner private DM
 API:103full/13focused/5strict PASS. Browser1920×1080: UID tải tự động→explicit consent→bật7ngày/lưu14ngày→reload vẫn đúng→tắt;5viewport no overflow. Synthetic signed callback→background worker→1task→1USER delivery qua connector route; duplicate callback giữ1task/1send. Revoke/expiry/source-delete/history/unknown/concurrent worker covered. Live DM còn chờ owner bật quyền và UAT; scheduler/DM-to-group chưa complete.
+
+## UX21 — Nhắc hẹn riêng
+
+Synthetic PASS: không chọn project→tạo Web reminder→reload/filter→My Day→đúng lịch→hủy; chọn Zalo account đã được cấp quyền + Tokyo timezone→tạo/hủy; real worker đến giờ Web→Đã xem→reload giữ dấu đã xem và My Day cất mục đó. Lỗi datetime-local mất ngày khi blur đã sửa bằng Ngày/Giờ riêng và retest. API covered grant/expiry/revoke, stale revisions, worker failure, unknown no retry, missed window, duplicate callbacks, two workers and no group/staff destination. Real timer qua restart tạo đúng1USER reminder và1ack trên fake provider; replay không tăng số gửi. Browser5viewports không overflow;390sidebar navigation vẫn là hạn chế shell. Đây chưa phải live Zalo reminder UAT.
+
+## UX22 — AgentTest giới thiệu và phạm vi trả lời
+
+Live12/12/2026 00:44: gửi lại đúng câu @trợ lý “bạn là ai” và quan sát câu giới thiệu tại phía người nhận. Mốc fallback22:25 là trước hotfix; đã thấy câu giới thiệu đúng cả22:38 và00:44. Không cấp thêm quyền, không gửi ngoài AgentTest. Nội dung fallback mới hướng dẫn AI Chat/chat riêng hoặc cập nhật nội dung chia sẻ cho nhóm; không tự mở private retrieval vào group. Full suite123/123PASS73.532s sau đổi copy. Không commit transcript/UID/screenshot thật.

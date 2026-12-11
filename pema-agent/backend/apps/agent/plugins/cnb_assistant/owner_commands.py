@@ -169,6 +169,10 @@ class OwnerCommands:
                     "text": "Nội dung thông báo hơi dài. Bạn rút gọn còn tối đa 750 ký tự nhé; mình chưa gửi thông báo.",
                 }
             return {**response, "text": "Nhắc cả nhóm: " + body[0].upper() + body[1:]}
+        from .reminders import REMIND, ReminderService
+
+        if REMIND.search(row["body"]):
+            return {**response,"text":await ReminderService(self.plugin).command_on(conn,row,identity)}
         parsed = parse_owner_task(
             row["body"], row.get("source_at") or row["received_at"], row.get("timezone") or "Asia/Ho_Chi_Minh"
         )
@@ -197,5 +201,5 @@ class OwnerCommands:
         )
         return {
             **response,
-            "text": f"Đã lưu việc «{parsed['title']}» — {when}. Bạn xem trong Công việc. Đây là lịch nội bộ; thông báo nhắc tự động chưa được bật.",
+            "text": f"Đã lưu việc «{parsed['title']}» — {when}. Bạn xem trong Công việc. " + ("Yêu cầu này chưa đặt lời nhắc. Để được nhắc đúng giờ, hãy nói “nhắc tôi…” kèm thời điểm hoặc dùng Lịch & nhắc hẹn trên Web." if getattr(self.plugin.ctx,"config",{}).get("reminders_enabled",False) else "Đây là lịch nội bộ; thông báo nhắc tự động chưa được bật."),
         }

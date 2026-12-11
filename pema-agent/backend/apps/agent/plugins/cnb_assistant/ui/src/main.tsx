@@ -3,6 +3,7 @@ import { ZaloPage } from "./zalo-accounts";
 import { ZaloGroupsRoute } from "./zalo-groups";
 import { ProfilePage } from "./profile-page";
 import { PeoplePage } from "./people-page";
+import { RemindersPage } from "./reminders-page";
 import { sdk } from "./sdk";
 import "./style.css";
 
@@ -14,5 +15,6 @@ sdk.register("cnb_assistant", {
     {id: "zalo-groups", title: "Nhóm Zalo & trả lời", component: ZaloGroupsRoute},
     {id: "profile", title: "Thiết lập trợ lý", component: ProfilePage},
     {id: "people", title: "Con người", component: PeoplePage},
+    {id: "reminders", title: "Lịch & nhắc hẹn", component: RemindersPage},
   ],
 });
