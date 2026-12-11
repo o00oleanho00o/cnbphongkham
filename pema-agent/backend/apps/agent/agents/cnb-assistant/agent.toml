@@ -28,3 +28,4 @@ require_durable_ingress = true
 
 [plugins.cnb_assistant]
 connector_admin_enabled = true
+background_intake_enabled = true

@@ -21,6 +21,7 @@ from cnb_assistant.intake import IntakeService
 from cnb_assistant.memory import MemoryService
 from cnb_assistant.people import PeopleService
 from cnb_assistant.plugin import CnbPlugin
+from cnb_assistant.processing import ProcessingService
 from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
 from cnb_assistant.work import WorkService
@@ -85,6 +86,205 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 "listen": listen,
             },
         )
+
+    async def fixture_event(self, message_id: str, body: str = "Cần kiểm tra fixture."):
+        return await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test", "synthetic-group", "synthetic-sender", message_id, body, "inbound", is_group=True
+            )
+        )
+
+    async def make_due(self, event_id: str):
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_event SET next_attempt_at=now() WHERE tenant_id=:tenant AND id=:id"
+                ),
+                {"tenant": self.tenant, "id": event_id},
+            )
+
+    async def test_failed_derivation_rolls_back_work_and_retries_without_blocking_next_event(self):
+        await self.conversation()
+        event = await self.fixture_event("poison")
+        intake = IntakeService(self.plugin)
+        original = intake._derive
+
+        async def broken(conn, item, params):
+            await original(conn, item, params)
+            await conn.execute(text("SELECT 1/0"))
+
+        with patch.object(intake, "_derive", side_effect=broken):
+            result = await intake.process_one()
+        self.assertEqual(result["error_code"], "intake_failed")
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+        self.assertEqual((await intake.requests(self.owner, self.project["id"]))["requests"], [])
+        self.assertEqual(await self.plugin.inbox(self.owner), [])
+        self.assertIsNone(await intake.process_one())
+        await self.fixture_event("healthy", "Vui lòng đánh giá đề xuất khác.")
+        next_result = await intake.process_one()
+        self.assertEqual(next_result["status"], "processed")
+        self.assertNotEqual(next_result["event_id"], event["event_id"])
+        history = await ProcessingService(self.plugin).event(
+            self.owner, self.project["id"], event["event_id"]
+        )
+        self.assertEqual(history["attempt_history"][0]["outcome"], "retry")
+        self.assertEqual(history["attempt_history"][0]["error_code"], "intake_failed")
+
+    async def test_dead_letter_retry_is_scoped_revision_checked_and_preserves_history(self):
+        await self.conversation()
+        event = await self.fixture_event("dead-letter")
+        intake = IntakeService(self.plugin)
+        service = ProcessingService(self.plugin)
+        with patch.object(intake, "_derive", side_effect=RuntimeError("SENSITIVE SYNTHETIC PAYLOAD")):
+            for _ in range(3):
+                await self.make_due(event["event_id"])
+                await intake.process_one()
+        item = await service.event(self.owner, self.project["id"], event["event_id"])
+        self.assertEqual(item["status"], "dead_letter")
+        self.assertEqual(len(item["attempt_history"]), 3)
+        self.assertNotIn("SENSITIVE", str(item["attempt_history"]))
+        self.assertIsNone(await IntakeService(self.plugin).process_one())
+        with self.assertRaises(CnbError):
+            await service.retry(
+                self.owner, self.project["id"], event["event_id"], item["revision"] - 1, "stale"
+            )
+        other = await self.plugin.create_project(self.owner, {"title": "Other retry scope"})
+        with self.assertRaises(CnbError):
+            await service.event(self.owner, other["id"], event["event_id"])
+        with self.assertRaises(CnbError):
+            await service.retry(self.owner, other["id"], event["event_id"], item["revision"], "wrong project")
+        with self.assertRaises(CnbError):
+            await service.event(ActorContext("spoof", "customer"), self.project["id"], event["event_id"])
+        await service.retry(
+            self.owner,
+            self.project["id"],
+            event["event_id"],
+            item["revision"],
+            "Owner reviewed synthetic failure",
+        )
+        await IntakeService(self.plugin).process_one()
+        final = await service.event(self.owner, self.project["id"], event["event_id"])
+        self.assertEqual(final["status"], "processed")
+        self.assertEqual(len(final["attempt_history"]), 4)
+        self.assertEqual(final["retry_history"][0]["reason"], "Owner reviewed synthetic failure")
+        self.assertEqual(len(await self.plugin.tasks(self.owner)), 1)
+
+    async def test_canceled_derivation_rolls_back_and_new_processor_recovers(self):
+        await self.conversation()
+        event = await self.fixture_event("cancelled")
+        intake = IntakeService(self.plugin)
+        original = intake._derive
+
+        async def cancel_after_writes(conn, item, params):
+            await original(conn, item, params)
+            raise asyncio.CancelledError()
+
+        with patch.object(intake, "_derive", side_effect=cancel_after_writes):
+            with self.assertRaises(asyncio.CancelledError):
+                await intake.process_one()
+        state = await ProcessingService(self.plugin).event(self.owner, self.project["id"], event["event_id"])
+        self.assertEqual(state["status"], "pending")
+        self.assertEqual(state["revision"], 1)
+        self.assertEqual(state["attempt_history"], [])
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+        await IntakeService(self.plugin).process_one()
+        self.assertEqual(len(await self.plugin.tasks(self.owner)), 1)
+
+    async def test_background_pause_is_durable_and_resume_processes_allowed_events(self):
+        self.plugin.ctx.config = {"background_intake_enabled": True}
+        await self.conversation()
+        await self.fixture_event("worker-paused")
+        worker = ProcessingService(self.plugin)
+        await worker.set_paused(self.owner, 1, True)
+        self.assertEqual((await ProcessingService(self.plugin).tick())["status"], "paused")
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+        with self.assertRaises(CnbError):
+            await worker.set_paused(self.owner, 1, False)
+        await worker.set_paused(self.owner, 2, False)
+        self.assertEqual((await ProcessingService(self.plugin).tick())["processed"], 1)
+        self.assertIsNotNone((await worker.settings(self.owner))["last_finished_at"])
+
+    async def test_background_tick_lock_prevents_overlapping_batches(self):
+        self.plugin.ctx.config = {"background_intake_enabled": True}
+        first, second = ProcessingService(self.plugin), ProcessingService(self.plugin)
+        await first.settings(self.owner)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_batch(**kwargs):
+            entered.set()
+            await release.wait()
+            return {"processed": 0, "failed": 0, "results": []}
+
+        with patch.object(first.intake, "run_batch", side_effect=slow_batch):
+            task = asyncio.create_task(first.tick())
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                self.assertEqual((await asyncio.wait_for(second.tick(), 2))["status"], "busy")
+            finally:
+                release.set()
+                await task
+
+    async def test_worker_failure_is_redacted_for_host_supervisor(self):
+        worker = ProcessingService(self.plugin)
+        with patch.object(worker, "tick", side_effect=RuntimeError("SENSITIVE SYNTHETIC PAYLOAD")):
+            with self.assertRaisesRegex(RuntimeError, "^CNB ingress worker stopped; inspect Activity.$"):
+                await worker.run()
+        self.assertEqual((await worker.settings(self.owner))["last_error_code"], "worker_failed")
+
+    async def test_background_job_registration_is_opt_in_and_batch_is_bounded(self):
+        from cnb_assistant import register
+
+        registered = []
+        ctx = SimpleNamespace(
+            database=self.plugin.db,
+            config={},
+            provide=lambda *args: None,
+            register_routes=lambda *args, **kwargs: None,
+            register_job=lambda name, handler: registered.append(name),
+        )
+        register(ctx)
+        self.assertEqual(registered, [])
+        ctx.config = {"background_intake_enabled": True}
+        register(ctx)
+        self.assertEqual(registered, ["intake"])
+        await self.conversation()
+        await self.fixture_event("bound-one")
+        await self.fixture_event("bound-two")
+        self.assertEqual((await ProcessingService(self.plugin).tick())["status"], "disabled")
+        batch = await IntakeService(self.plugin).run_batch(limit=1)
+        self.assertEqual(batch["handled"], 1)
+        self.assertEqual(len(await self.plugin.tasks(self.owner)), 1)
+        activity = await ProcessingService(self.plugin).activity(self.owner, self.project["id"])
+        self.assertEqual(activity["counts"]["pending"], 1)
+
+    async def test_review_retry_fails_closed_after_listen_revocation(self):
+        mapping = await self.conversation()
+        event = await self.fixture_event("revoked-retry")
+        await self.plugin.update_conversation(self.owner, mapping["id"], {"revision": 1, "listen": False})
+        await IntakeService(self.plugin).process_one()
+        service = ProcessingService(self.plugin)
+        item = await service.event(self.owner, self.project["id"], event["event_id"])
+        with self.assertRaises(CnbError) as blocked:
+            await service.retry(
+                self.owner, self.project["id"], event["event_id"], item["revision"], "reviewed"
+            )
+        self.assertEqual(blocked.exception.status, 403)
+
+    async def test_activity_is_paged_scoped_and_omits_raw_bodies(self):
+        await self.conversation()
+        for number in range(51):
+            await self.fixture_event(f"activity-{number}", "SYNTHETIC PRIVATE SOURCE BODY")
+        service = ProcessingService(self.plugin)
+        first = await service.activity(self.owner, self.project["id"])
+        second = await service.activity(self.owner, self.project["id"], page=1)
+        self.assertEqual(len(first["events"]), 50)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(len(second["events"]), 1)
+        self.assertNotIn("SYNTHETIC PRIVATE SOURCE BODY", str(first))
+        other = await self.plugin.create_project(self.owner, {"title": "Empty Activity scope"})
+        self.assertEqual((await service.activity(self.owner, other["id"]))["events"], [])
+        with self.assertRaises(CnbError):
+            await service.activity(ActorContext("spoof", "customer"), self.project["id"])
 
     async def test_project_revision_conflict(self):
         await self.plugin.update_project(self.owner, self.project["id"], {"title": "Đã sửa", "revision": 1})
@@ -708,6 +908,44 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 422)
             self.assertEqual(
                 (await client.get("/dashboard", headers={"Authorization": "Bearer owner"})).status_code, 200
+            )
+            self.assertEqual((await client.get(f"/projects/{self.project['id']}/activity")).status_code, 401)
+            self.assertEqual(
+                (
+                    await client.get(
+                        f"/projects/{self.project['id']}/activity", headers={"Authorization": "Bearer chat"}
+                    )
+                ).status_code,
+                401,
+            )
+            owner_headers = {"Authorization": "Bearer owner"}
+            activity = await client.get(f"/projects/{self.project['id']}/activity", headers=owner_headers)
+            self.assertEqual(activity.status_code, 200)
+            self.assertEqual(
+                (
+                    await client.patch(
+                        "/processing/settings", headers=owner_headers, json={"revision": 1, "paused": True}
+                    )
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                (
+                    await client.patch(
+                        "/processing/settings", headers=owner_headers, json={"revision": 1, "paused": False}
+                    )
+                ).status_code,
+                409,
+            )
+            self.assertEqual(
+                (
+                    await client.post(
+                        f"/projects/{self.project['id']}/events/missing/retry",
+                        headers=owner_headers,
+                        json={"revision": 1, "reason": "retry", "tenant_id": "forged"},
+                    )
+                ).status_code,
+                422,
             )
             self.assertEqual(
                 (await client.patch("/connector/accounts/test/listen", json={})).status_code, 401

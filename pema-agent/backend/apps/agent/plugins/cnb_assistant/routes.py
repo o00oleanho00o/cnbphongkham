@@ -19,6 +19,7 @@ from .intake import IntakeService
 from .memory import MemoryService
 from .people import PeopleService
 from .plugin import CnbPlugin
+from .processing import ProcessingService
 from .reports import ReportService
 from .work import WorkService
 
@@ -114,6 +115,16 @@ class InboxChange(Body):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class RetryEventBody(Body):
+    revision: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ProcessingBody(Body):
+    revision: int = Field(ge=1)
+    paused: bool
+
+
 class ChatBody(Body):
     message: str = Field(min_length=1, max_length=10_000)
     allow_actions: bool = False
@@ -151,6 +162,7 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     intake = IntakeService(plugin)
     owner_chat = OwnerChat(plugin)
     report_service = ReportService(plugin)
+    processing = ProcessingService(plugin)
 
     def actor(request: Request, project_id: str | None = None):
         principal = getattr(request.state, "principal", None)
@@ -179,6 +191,24 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/dashboard")
     async def dashboard(request: Request) -> dict[str, Any]:
         return await guarded(plugin.dashboard(actor(request)))
+
+    @router.patch("/processing/settings")
+    async def processing_settings(body: ProcessingBody, request: Request):
+        return await guarded(processing.set_paused(actor(request), body.revision, body.paused))
+
+    @router.get("/projects/{project_id}/activity")
+    async def activity(project_id: str, request: Request, state: str = "", page: int = 0):
+        return await guarded(processing.activity(actor(request, project_id), project_id, state, page))
+
+    @router.get("/projects/{project_id}/events/{event_id}")
+    async def event_evidence(project_id: str, event_id: str, request: Request):
+        return await guarded(processing.event(actor(request, project_id), project_id, event_id))
+
+    @router.post("/projects/{project_id}/events/{event_id}/retry")
+    async def retry_event(project_id: str, event_id: str, body: RetryEventBody, request: Request):
+        return await guarded(
+            processing.retry(actor(request, project_id), project_id, event_id, body.revision, body.reason)
+        )
 
     @router.post("/ingress/process")
     async def process_ingress(request: Request, project_id: str | None = None):

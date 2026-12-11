@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -21,6 +23,8 @@ if TYPE_CHECKING:
 
 REQUEST = re.compile(r"(?:^|[.!?\n]\s*)(?:nhờ|vui lòng|yêu cầu|cần)\b", re.IGNORECASE)
 REPORTED_DONE = re.compile(r"\b(?:đã xong|đã hoàn thành|làm xong|hoàn tất)\b", re.IGNORECASE)
+MAX_ATTEMPTS = 3
+RETRY_SECONDS = (5, 30, 120)
 
 
 class IntakeService:
@@ -31,16 +35,15 @@ class IntakeService:
     async def process_one(self, project_id: str | None = None) -> dict[str, Any] | None:
         """One bounded transaction, with a DB row lock so two processes cannot derive work twice."""
         async with self.plugin.db.engine.begin() as conn:
+            await conn.execute(text("SET LOCAL statement_timeout='5s'"))
             event = (
                 (
                     await conn.execute(
-                        text("""SELECT e.id,e.project_id,e.body,e.origin,e.sender_id,e.conversation_id,e.source_at,e.received_at,c.listen,p.status project_status,p.timezone,p.retention_days
-              FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c
-              ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
-              JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(e.tenant_id,e.agent,e.project_id)
+                        text("""SELECT e.* FROM agent_rt.cnb_event e
               WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.status='pending'
+              AND e.next_attempt_at<=now()
               AND (CAST(:project AS text) IS NULL OR e.project_id=CAST(:project AS text))
-              ORDER BY e.received_at,e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED"""),
+              ORDER BY e.next_attempt_at,e.received_at,e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED"""),
                         {**self.scope, "project": project_id},
                     )
                 )
@@ -49,102 +52,173 @@ class IntakeService:
             )
             if event is None:
                 return None
+            event = dict(event)
             params = {**self.scope, "event": event["id"], "project": event["project_id"]}
-            if not event["listen"] or event["project_status"] != "active" or event["retention_days"] is None:
+            # Re-read current policy under locks. Pausing cannot return while this derivation still runs.
+            policy = (
+                (
+                    await conn.execute(
+                        text("""SELECT c.listen,p.status,p.timezone,p.retention_days
+                FROM agent_rt.cnb_conversation c JOIN agent_rt.cnb_project p
+                ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+                WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.project_id=:project AND c.id=:conversation
+                FOR UPDATE OF p FOR SHARE OF c"""),
+                        {**params, "conversation": event["conversation_id"]},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if (
+                policy is None
+                or not policy["listen"]
+                or policy["status"] != "active"
+                or policy["retention_days"] is None
+            ):
                 await conn.execute(
                     text("""UPDATE agent_rt.cnb_event SET status='review',last_error='policy_changed',revision=revision+1
                   WHERE tenant_id=:tenant AND agent=:agent AND id=:event"""),
                     params,
                 )
                 return {"event_id": event["id"], "status": "review", "reason": "policy_changed"}
+            event["timezone"] = policy["timezone"]
+            attempt = event["attempts"] + 1
+            revision = event["revision"] + 1
+            error_code = None
             kind = "observation"
-            if event["origin"] == "inbound" and REQUEST.search(event["body"]):
-                kind = "request"
-                request_id = uuid.uuid4().hex
-                task_id = uuid.uuid4().hex
-                title = event["body"].strip()[:500]
-                moment = event["source_at"] or event["received_at"]
-                day = moment.astimezone(ZoneInfo(event["timezone"])).date().isoformat()
-                fingerprint = "\n".join(
-                    (
-                        event["conversation_id"],
-                        event["sender_id"],
-                        day,
-                        " ".join(event["body"].split()).casefold(),
-                    )
-                )
-                dedupe = hashlib.sha256(fingerprint.encode()).hexdigest()
-                params.update(
-                    {
-                        "request": request_id,
-                        "task": task_id,
-                        "title": title,
-                        "inbox": uuid.uuid4().hex,
-                        "dedupe": dedupe,
-                    }
-                )
-                inserted = (
-                    await conn.execute(
-                        text("""INSERT INTO agent_rt.cnb_request(tenant_id,agent,id,project_id,title,event_id,dedupe_key)
-                  VALUES (:tenant,:agent,:request,:project,:title,:event,:dedupe) ON CONFLICT DO NOTHING RETURNING id"""),
-                        params,
-                    )
-                ).scalar_one_or_none()
-                if inserted:
-                    await conn.execute(
-                        text("""INSERT INTO agent_rt.cnb_task(tenant_id,agent,id,project_id,title,kind,request_id)
-                      VALUES (:tenant,:agent,:task,:project,:title,'assessment',:request)"""),
-                        params,
-                    )
-                    await conn.execute(
-                        text("""INSERT INTO agent_rt.cnb_inbox(tenant_id,agent,id,project_id,reason,entity_type,entity_id)
-                      VALUES (:tenant,:agent,:inbox,:project,'request_assessment','request',:request)"""),
-                        params,
-                    )
-                else:
-                    params["request"] = (
-                        await conn.execute(
-                            text("""SELECT id FROM agent_rt.cnb_request
-                      WHERE tenant_id=:tenant AND agent=:agent AND (dedupe_key=:dedupe OR event_id=:event)"""),
-                            params,
-                        )
-                    ).scalar_one()
-                await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_request_event(tenant_id,agent,project_id,request_id,event_id)
-                  VALUES (:tenant,:agent,:project,:request,:event) ON CONFLICT DO NOTHING"""),
-                    params,
-                )
-            elif event["origin"] == "inbound" and REPORTED_DONE.search(event["body"]):
-                kind = "completion_claim"
-                await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_inbox(tenant_id,agent,id,project_id,reason,entity_type,entity_id)
-                  VALUES (:tenant,:agent,:inbox,:project,'completion_claim','event',:event)
-                  ON CONFLICT(tenant_id,agent,entity_type,entity_id,reason) DO NOTHING"""),
-                    {**params, "inbox": uuid.uuid4().hex},
-                )
+            try:
+                # Roll back all derived records on a poison event, while preserving its retry state.
+                async with conn.begin_nested():
+                    kind = await self._derive(conn, event, params)
+                state, outcome = "processed", "processed"
+            except Exception:
+                error_code = "intake_failed"
+                state = "dead_letter" if attempt >= MAX_ATTEMPTS else "pending"
+                outcome = "dead_letter" if state == "dead_letter" else "retry"
+            params.update(
+                {
+                    "state": state,
+                    "attempt": attempt,
+                    "revision": revision,
+                    "error": error_code,
+                    "outcome": outcome,
+                    "retry_at": datetime.now(UTC)
+                    + timedelta(seconds=RETRY_SECONDS[min(attempt, MAX_ATTEMPTS) - 1]),
+                }
+            )
             await conn.execute(
-                text("""UPDATE agent_rt.cnb_event SET status='processed',attempts=attempts+1,revision=revision+1
-              WHERE tenant_id=:tenant AND agent=:agent AND id=:event"""),
+                text("""UPDATE agent_rt.cnb_event SET status=:state,attempts=:attempt,
+                revision=:revision,last_error=:error,next_attempt_at=:retry_at,
+                processed_at=CASE WHEN :state='processed' THEN clock_timestamp() ELSE NULL END
+                WHERE tenant_id=:tenant AND agent=:agent AND id=:event"""),
+                params,
+            )
+            await conn.execute(
+                text("""INSERT INTO agent_rt.cnb_event_attempt
+                (tenant_id,agent,project_id,event_id,event_revision,attempt_number,outcome,error_code)
+                VALUES (:tenant,:agent,:project,:event,:revision,:attempt,:outcome,:error)"""),
                 params,
             )
             await self.plugin._audit(
                 conn,
                 ActorContext("system:scoped-intake", "observer"),
-                "event.processed",
+                "event." + outcome,
                 "event",
                 event["id"],
             )
-        return {"event_id": event["id"], "status": "processed", "kind": kind, "external_message_sent": False}
+        return {
+            "event_id": event["id"],
+            "status": state,
+            "kind": kind,
+            "error_code": error_code,
+            "external_message_sent": False,
+        }
 
-    async def run_batch(self, limit: int = 30, project_id: str | None = None) -> dict[str, Any]:
+    async def _derive(self, conn: Any, event: dict[str, Any], params: dict[str, Any]) -> str:
+        """Runs inside a savepoint held by process_one; cannot deliver or call an external model."""
+        kind = "observation"
+        if event["origin"] == "inbound" and REQUEST.search(event["body"]):
+            kind = "request"
+            request_id = uuid.uuid4().hex
+            task_id = uuid.uuid4().hex
+            title = event["body"].strip()[:500]
+            moment = event["source_at"] or event["received_at"]
+            day = moment.astimezone(ZoneInfo(event["timezone"])).date().isoformat()
+            fingerprint = "\n".join(
+                (
+                    event["conversation_id"],
+                    event["sender_id"],
+                    day,
+                    " ".join(event["body"].split()).casefold(),
+                )
+            )
+            dedupe = hashlib.sha256(fingerprint.encode()).hexdigest()
+            params.update(
+                {
+                    "request": request_id,
+                    "task": task_id,
+                    "title": title,
+                    "inbox": uuid.uuid4().hex,
+                    "dedupe": dedupe,
+                }
+            )
+            inserted = (
+                await conn.execute(
+                    text("""INSERT INTO agent_rt.cnb_request(tenant_id,agent,id,project_id,title,event_id,dedupe_key)
+              VALUES (:tenant,:agent,:request,:project,:title,:event,:dedupe) ON CONFLICT DO NOTHING RETURNING id"""),
+                    params,
+                )
+            ).scalar_one_or_none()
+            if inserted:
+                await conn.execute(
+                    text("""INSERT INTO agent_rt.cnb_task(tenant_id,agent,id,project_id,title,kind,request_id)
+                  VALUES (:tenant,:agent,:task,:project,:title,'assessment',:request)"""),
+                    params,
+                )
+                await conn.execute(
+                    text("""INSERT INTO agent_rt.cnb_inbox(tenant_id,agent,id,project_id,reason,entity_type,entity_id)
+                  VALUES (:tenant,:agent,:inbox,:project,'request_assessment','request',:request)"""),
+                    params,
+                )
+            else:
+                params["request"] = (
+                    await conn.execute(
+                        text("""SELECT id FROM agent_rt.cnb_request
+                  WHERE tenant_id=:tenant AND agent=:agent AND (dedupe_key=:dedupe OR event_id=:event)"""),
+                        params,
+                    )
+                ).scalar_one()
+            await conn.execute(
+                text("""INSERT INTO agent_rt.cnb_request_event(tenant_id,agent,project_id,request_id,event_id)
+              VALUES (:tenant,:agent,:project,:request,:event) ON CONFLICT DO NOTHING"""),
+                params,
+            )
+        elif event["origin"] == "inbound" and REPORTED_DONE.search(event["body"]):
+            kind = "completion_claim"
+            await conn.execute(
+                text("""INSERT INTO agent_rt.cnb_inbox(tenant_id,agent,id,project_id,reason,entity_type,entity_id)
+              VALUES (:tenant,:agent,:inbox,:project,'completion_claim','event',:event)
+              ON CONFLICT(tenant_id,agent,entity_type,entity_id,reason) DO NOTHING"""),
+                {**params, "inbox": uuid.uuid4().hex},
+            )
+        return kind
+
+    async def run_batch(
+        self, limit: int = 30, project_id: str | None = None, *, max_seconds: float = 5
+    ) -> dict[str, Any]:
         results = []
+        started = time.monotonic()
         for _ in range(max(1, min(100, limit))):
+            if time.monotonic() - started >= max_seconds:
+                break
             result = await self.process_one(project_id)
             if result is None:
                 break
             results.append(result)
         return {
-            "processed": len(results),
+            "processed": sum(r["status"] == "processed" for r in results),
+            "handled": len(results),
+            "failed": sum(bool(r.get("error_code")) for r in results),
             "results": results,
             "classifier": "conservative-marker-intake",
             "llm_calls": 0,

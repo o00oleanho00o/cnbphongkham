@@ -10,6 +10,12 @@ title = "Standalone connector admin"
 description = "Off until the dedicated connector profile and privacy gates are configured."
 default = false
 
+[user_config.background_intake_enabled]
+type = "boolean"
+title = "Background ingress intake"
+description = "Bounded deterministic processing of allowed persisted events. No model or outbound."
+default = false
+
 [migrations]
 dir = "migrations"
 prefix = "cnb_"
