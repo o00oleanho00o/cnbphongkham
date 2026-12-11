@@ -93,7 +93,15 @@ class GroupQuestions:
                     "owner": actor.subject,
                 },
             )
-        return {"items": rows, "limit": 200}
+        from .question_results import QuestionResults
+
+        return {
+            "items": rows,
+            "limit": 200,
+            "owner_routes": await QuestionResults(self.plugin, clock=self.clock).routes(
+                actor, target["channel"]
+            ),
+        }
 
     async def valid_on(self, conn, actor, row, *, lock=False):
         target = await self.publications.target_on(conn, actor, row["conversation_id"])
@@ -193,6 +201,11 @@ class GroupQuestions:
                 },
             )
             await self.plugin._audit(conn, actor, "group_question.created", "group_question", qid)
+            from .question_results import QuestionResults
+
+            await QuestionResults(self.plugin, clock=self.clock).create_on(
+                conn, actor, qid, values, target, deadline
+            )
         return {"id": qid, "publication_id": made["id"], "publication_revision": 1, "duplicate": False}
 
     async def publication_guard_on(self, conn, actor, publication, *, lock=False):
@@ -212,6 +225,9 @@ class GroupQuestions:
             raise CnbError(409, "Trao đổi đã dừng hoặc hết hạn; không gửi câu hỏi.")
         await self.require_runtime()
         await self.valid_on(conn, actor, row, lock=lock)
+        from .question_results import QuestionResults
+
+        await QuestionResults(self.plugin, clock=self.clock).publication_guard_on(conn, actor, row, lock=lock)
         runtime = await self.publications.rows(
             conn, "SELECT * FROM agent_rt.cnb_question_runtime WHERE tenant_id=:tenant AND agent=:agent"
         )
@@ -303,7 +319,10 @@ class GroupQuestions:
                 conn,
                 """SELECT q.*,p.status publication_status,p.public_text,p.revision publication_revision,
                 c.title group_title,c.channel,c.thread_id,j.title project_title,n.name recipient_name,i.external_id recipient_uid,
-                e.id answer_source_id,e.body<>'' answer_present,e.received_at answer_received_at,j.retention_days current_retention
+                e.id answer_source_id,e.body<>'' answer_present,e.received_at answer_received_at,j.retention_days current_retention,
+                coalesce(d.status,'web_only') notification_status,coalesce(d.revision,0) notification_revision,
+                d.finished_at notification_finished_at,d.error_code notification_error_code,
+                di.account notification_account,di.external_id notification_uid
                 FROM agent_rt.cnb_group_question q JOIN agent_rt.cnb_publication p
                 ON (p.tenant_id,p.agent,p.id)=(q.tenant_id,q.agent,q.publication_id)
                 JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(q.tenant_id,q.agent,q.conversation_id)
@@ -311,6 +330,8 @@ class GroupQuestions:
                 LEFT JOIN agent_rt.cnb_identity i ON (i.tenant_id,i.agent,i.id)=(q.tenant_id,q.agent,q.recipient_identity_id)
                 LEFT JOIN agent_rt.cnb_person n ON (n.tenant_id,n.agent,n.id)=(i.tenant_id,i.agent,i.person_id)
                 LEFT JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(q.tenant_id,q.agent,q.reply_event_id)
+                LEFT JOIN agent_rt.cnb_question_delivery d ON (d.tenant_id,d.agent,d.question_id)=(q.tenant_id,q.agent,q.id)
+                LEFT JOIN agent_rt.cnb_identity di ON (di.tenant_id,di.agent,di.id)=(d.tenant_id,d.agent,d.identity_id)
                 WHERE q.tenant_id=:tenant AND q.agent=:agent AND q.owner_subject=:owner AND q.retain_until>:at
                 ORDER BY q.created_at DESC,q.id LIMIT 51 OFFSET :offset""",
                 {"owner": actor.subject, "at": self.clock(), "offset": max(0, page) * 50},
@@ -348,27 +369,31 @@ class GroupQuestions:
     async def result(self, actor, qid):
         async with self.plugin.db.engine.connect() as conn:
             row = await self.row_on(conn, actor, qid)
-            await self.valid_on(conn, actor, row)
-            if row["status"] != "answered" or not row["reply_event_id"]:
-                raise CnbError(409, "Chưa có phản hồi hợp lệ hoặc nguồn đã bị xóa.")
-            events = await self.publications.rows(
-                conn,
-                """SELECT e.id,e.project_id,e.conversation_id,e.message_id,e.sender_id,e.source_at,e.received_at,
+            return await self.result_on(conn, actor, row)
+
+    async def result_on(self, conn, actor, row, *, lock=False):
+        await self.valid_on(conn, actor, row)
+        if row["status"] != "answered" or not row["reply_event_id"]:
+            raise CnbError(409, "Chưa có phản hồi hợp lệ hoặc nguồn đã bị xóa.")
+        events = await self.publications.rows(
+            conn,
+            """SELECT e.id,e.project_id,e.conversation_id,e.message_id,e.sender_id,e.source_at,e.received_at,
                 left(e.body,10000) body,length(e.body)>10000 truncated
                 FROM agent_rt.cnb_event e JOIN agent_rt.cnb_project p
                 ON (p.tenant_id,p.agent,p.id)=(e.tenant_id,e.agent,e.project_id)
                 WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.id=:event AND e.project_id=:project
-                AND e.conversation_id=:conversation AND e.received_at+make_interval(days=>p.retention_days)>:at AND e.body<>''""",
-                {
-                    "event": row["reply_event_id"],
-                    "project": row["project_id"],
-                    "conversation": row["conversation_id"],
-                    "at": self.clock(),
-                },
-            )
-            if not events:
-                raise CnbError(410, "Nguồn phản hồi đã xóa hoặc hết thời hạn lưu.")
-        return {"question_id": qid, "status": "claim", "evidence": events[0]}
+                AND e.conversation_id=:conversation AND e.received_at+make_interval(days=>p.retention_days)>:at AND e.body<>''"""
+            + (" FOR SHARE OF e" if lock else ""),
+            {
+                "event": row["reply_event_id"],
+                "project": row["project_id"],
+                "conversation": row["conversation_id"],
+                "at": self.clock(),
+            },
+        )
+        if not events:
+            raise CnbError(410, "Nguồn phản hồi đã xóa hoặc hết thời hạn lưu.")
+        return {"question_id": row["id"], "status": "claim", "evidence": events[0]}
 
     async def cancel(self, actor, qid, revision):
         async with self.plugin.db.engine.begin() as conn:
@@ -385,6 +410,12 @@ class GroupQuestions:
                     {**self.scope, "id": publication["id"], "at": self.clock()},
                 )
             await self.finish_on(conn, row, "canceled", "owner_canceled")
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_question_delivery SET status='canceled',finished_at=:at,error_code='question_canceled',revision=revision+1 WHERE tenant_id=:tenant AND agent=:agent AND question_id=:id AND status IN ('awaiting_result','queued')"
+                ),
+                {**self.scope, "id": qid, "at": self.clock()},
+            )
             await self.plugin._audit(conn, actor, "group_question.canceled", "group_question", qid)
         return {"id": qid, "status": "canceled", "publication_status": publication["status"]}
 
@@ -455,9 +486,12 @@ class QuestionCoordinator:
                 await guard.execute(text("SELECT pg_advisory_unlock(hashtextextended(:key,0))"), key)
 
     async def run(self):
+        from .question_results import QuestionResults
+
         while True:
             try:
                 await self.tick()
+                await QuestionResults(self.plugin).tick()
             except asyncio.CancelledError:
                 raise
             except Exception:

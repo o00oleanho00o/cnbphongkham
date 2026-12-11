@@ -28,6 +28,7 @@ from cnb_assistant.tests.group_question_cases import GroupQuestionCases
 from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.tests.project_brief_cases import ProjectBriefCases
 from cnb_assistant.tests.publication_cases import PublicationCases
+from cnb_assistant.tests.question_result_cases import QuestionResultCases
 from cnb_assistant.tests.reminder_cases import ReminderCases
 from cnb_assistant.tests.report_cases import ReportCases
 from cnb_assistant.work import WorkService
@@ -43,6 +44,7 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
+    QuestionResultCases,
     GroupQuestionCases,
     PublicationCases,
     OwnerDMCases,

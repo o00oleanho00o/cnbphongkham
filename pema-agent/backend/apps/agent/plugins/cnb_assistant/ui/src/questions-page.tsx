@@ -4,13 +4,15 @@ import {BASE,messageOf} from './types';
 
 interface Target {id:string;title:string;channel:string;thread_id:string;project_title:string}
 interface Recipient {id:string;name:string;account:string;external_id:string;last_seen_at:string|null}
-interface Item {id:string;revision:number;status:string;publication_id:string;publication_status:string;publication_revision:number;public_text:string;group_title:string;channel:string;thread_id:string;project_title:string;recipient_name:string|null;recipient_uid:string|null;code:string;deadline:string;finished_at:string|null;engine_id:number|null}
+interface OwnerRoute {id:string;account:string;external_id:string;expires_at:string;retention_days:number}
+interface Item {id:string;revision:number;status:string;publication_id:string;publication_status:string;publication_revision:number;public_text:string;group_title:string;channel:string;thread_id:string;project_title:string;recipient_name:string|null;recipient_uid:string|null;code:string;deadline:string;finished_at:string|null;engine_id:number|null;notification_status:string;notification_revision:number;notification_account:string|null;notification_uid:string|null;notification_finished_at:string|null}
 interface List {items:Item[];has_more:boolean;configured:boolean;engine:{enabled:boolean;attached:boolean};runtime:{last_tick_at:string;last_error_code:string|null}|null}
 interface Review {id:string;revision:number;review_digest:string;preview:{title:string;channel:string;thread_id:string;project_title:string;public_text:string;valid_until:string}}
 interface Result {question_id:string;status:'claim';evidence:{id:string;sender_id:string;source_at:string|null;received_at:string;body:string;truncated:boolean}}
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
 const when=(v:string)=>new Date(v).toLocaleString('vi-VN');
 const statusLabels:Record<string,string>={pending:'Chờ duyệt câu hỏi',waiting:'Đang chờ đúng người trả lời',closing:'Hết thời gian chờ · đang kiểm tra tin đã nhận',answered:'Đã nhận phản hồi có nguồn',canceled:'Đã dừng theo dõi',expired:'Đã hết thời gian chờ',unavailable:'Đã dừng · nguồn hoặc quyền đã đổi',unknown:'Chưa rõ kết quả gửi · không tự gửi lại'};
+const notificationLabels:Record<string,string>={web_only:'Kết quả riêng: chỉ lưu Web',awaiting_result:'Báo riêng Zalo: chờ kết quả',queued:'Báo riêng Zalo: đang chờ gửi',sending:'Đang báo kết quả riêng trên Zalo',provider_sent:'Zalo đã nhận yêu cầu báo riêng',unknown:'Chưa rõ kết quả báo riêng · không tự gửi lại',blocked:'Chưa báo riêng · quyền hoặc nguồn không còn phù hợp',expired:'Đã hết thời hạn báo riêng',canceled:'Đã tắt báo riêng Zalo'};
 function label(item:Item){
  if(item.status==='pending'&&item.publication_status==='queued')return 'Đã duyệt · đang chờ gửi';
  if(item.status==='pending'&&item.publication_status==='sending')return 'Đang gửi câu hỏi';
@@ -23,29 +25,34 @@ export function QuestionsPage(){
  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState('');const [error,setError]=useState('');const [notice,setNotice]=useState('');
  const [page,setPage]=useState(0);const [target,setTarget]=useState('');const [recipient,setRecipient]=useState('');
  const [recipients,setRecipients]=useState<Recipient[]>([]);const [recipientLoading,setRecipientLoading]=useState(false);
+ const [ownerRoutes,setOwnerRoutes]=useState<OwnerRoute[]>([]);const [resultRoute,setResultRoute]=useState('web');const [resultIdentity,setResultIdentity]=useState('');const [optionsRefresh,setOptionsRefresh]=useState(0);
  const [question,setQuestion]=useState('');const [minutes,setMinutes]=useState(1440);const [requestKey,setRequestKey]=useState(nonce);
  const [review,setReview]=useState<Review|null>(null);const [consent,setConsent]=useState(false);const [result,setResult]=useState<Result|null>(null);
- const panel=useRef<HTMLElement>(null);const resultPanel=useRef<HTMLElement>(null);
+ const panel=useRef<HTMLElement>(null);const resultPanel=useRef<HTMLElement>(null);const errorPanel=useRef<HTMLDivElement>(null);
  const load=useCallback(async()=>{const [rows,groups]=await Promise.all([
   api.get<List>(`${BASE}/group-questions?page=${page}`),api.get<{targets:Target[]}>(`${BASE}/publications/targets`)
  ]);setList(rows);setTargets(groups.targets);},[page]);
  useEffect(()=>{setLoading(true);void load().catch(e=>setError(messageOf(e))).finally(()=>setLoading(false));},[load]);
  useEffect(()=>{const timer=setInterval(()=>void load().catch(e=>setError(messageOf(e))),5000);return()=>clearInterval(timer);},[load]);
- useEffect(()=>{let current=true;setRecipients([]);setRecipient('');if(!target)return;
-  setRecipientLoading(true);void api.get<{items:Recipient[]}>(`${BASE}/group-questions/recipients?conversation_id=${encodeURIComponent(target)}`)
-   .then(rows=>{if(current)setRecipients(rows.items);}).catch(e=>{if(current)setError(messageOf(e));})
+ useEffect(()=>{setRecipient('');setResultRoute('web');setResultIdentity('');},[target]);
+ useEffect(()=>{let current=true;setRecipients([]);setOwnerRoutes([]);setRecipientLoading(false);if(!target)return;
+  setRecipientLoading(true);void api.get<{items:Recipient[];owner_routes:OwnerRoute[]}>(`${BASE}/group-questions/recipients?conversation_id=${encodeURIComponent(target)}`)
+   .then(rows=>{if(current){setRecipients(rows.items);setOwnerRoutes(rows.owner_routes);setRecipient(old=>rows.items.some(r=>r.id===old)?old:'');setResultIdentity(old=>rows.owner_routes.some(r=>r.id===old)?old:rows.owner_routes.length===1?rows.owner_routes[0]!.id:'');}}).catch(e=>{if(current)setError(messageOf(e));})
    .finally(()=>{if(current)setRecipientLoading(false);});return()=>{current=false;};
- },[target]);
+ },[target,optionsRefresh]);
  useEffect(()=>{if(review){panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'start'});}},[review]);
  useEffect(()=>{if(result){resultPanel.current?.focus({preventScroll:true});resultPanel.current?.scrollIntoView({block:'start'});}},[result]);
  useEffect(()=>{if(list&&result&&!list.items.some(item=>item.id===result.question_id&&item.status==='answered'))setResult(null);},[list,result]);
+ useEffect(()=>{if(error){errorPanel.current?.focus({preventScroll:true});errorPanel.current?.scrollIntoView({block:'start'});}},[error]);
  const healthy=!!list?.configured&&list.engine.enabled&&list.engine.attached&&!!list.runtime&&!list.runtime.last_error_code&&Date.now()-new Date(list.runtime.last_tick_at).getTime()<60000;
  const reviewQuestion=list?.items.find(item=>item.publication_id===review?.id);
+ const eligibleOwnerRoutes=ownerRoutes.filter(r=>new Date(r.expires_at).getTime()>Date.now()+(minutes+15)*60000&&r.retention_days*1440>=minutes+15);
+ const privateReady=resultRoute==='web'||eligibleOwnerRoutes.some(r=>r.id===resultIdentity);
  const showPreview=async(publicationId:string,revision:number)=>{
   setConsent(false);setReview(null);setReview(await api.post<Review>(`${BASE}/publications/${publicationId}/preview`,{revision}));
  };
  const create=async()=>{setBusy('create');setError('');setNotice('');try{
-  const made=await api.post<{id:string;publication_id:string;publication_revision:number}>(`${BASE}/group-questions`,{conversation_id:target,identity_id:recipient,question,wait_minutes:minutes,request_key:requestKey});
+  const made=await api.post<{id:string;publication_id:string;publication_revision:number}>(`${BASE}/group-questions`,{conversation_id:target,identity_id:recipient,question,wait_minutes:minutes,request_key:requestKey,result_route:resultRoute,result_identity_id:resultRoute==='zalo'?resultIdentity:null});
   setQuestion('');setRequestKey(nonce());await load();await showPreview(made.publication_id,made.publication_revision);
  }catch(e){setError(messageOf(e));await load().catch(()=>{});}finally{setBusy('');}};
  const preview=async(item:Item)=>{setBusy(item.id);setError('');try{await showPreview(item.publication_id,item.publication_revision);await load();}catch(e){setError(messageOf(e));await load().catch(()=>{});}finally{setBusy('');}};
@@ -58,10 +65,11 @@ export function QuestionsPage(){
   setNotice('Đã dừng theo dõi và hủy câu hỏi còn chờ gửi. Tin đã gửi lên Zalo vẫn ở trong nhóm.');await load();
  }catch(e){setError(messageOf(e));await load().catch(()=>{});}finally{setBusy('');}};
  const openResult=async(item:Item)=>{setBusy(item.id);setError('');setResult(null);try{setResult(await api.get<Result>(`${BASE}/group-questions/${item.id}/result`));}catch(e){setError(messageOf(e));await load().catch(()=>{});}finally{setBusy('');}};
+ const cancelNotification=async(item:Item)=>{setBusy(item.id);setError('');try{await api.post(`${BASE}/group-questions/${item.id}/notification/cancel`,{revision:item.notification_revision});setNotice('Đã tắt báo riêng Zalo cho trao đổi này. Câu hỏi và theo dõi trên Web vẫn giữ nguyên.');await load();}catch(e){setError(messageOf(e));await load().catch(()=>{});}finally{setBusy('');}};
  const enable=async()=>{setBusy('enable');setError('');try{await api.patch('/v1/admin/settings',{cases_enabled:true});setNotice('Đã bật công tắc chung của bộ theo dõi. Trạng thái hoạt động sẽ cập nhật trong vài giây.');await load();}catch(e){setError(messageOf(e));}finally{setBusy('');}};
  return <div className="cnb-page cnb-workspace space-y-4">
   <header className="cnb-header"><div><p className="cnb-eyebrow">HỎI CÔNG KHAI · KẾT QUẢ RIÊNG CHO CHỦ</p><h1>Hỏi &amp; theo dõi</h1><p className="cnb-muted">Hỏi một người trong nhóm đã cho phép, chờ một phản hồi có mã đối chiếu, rồi xem nguyên văn và nguồn tại đây.</p></div><ui.Button variant="secondary" disabled={!!busy} onClick={()=>void load().catch(e=>setError(messageOf(e)))}>Làm mới trạng thái</ui.Button></header>
-  {error&&<div role="alert"><ui.Notice tone="danger">{error}</ui.Notice></div>}{notice&&<div role="status"><ui.Notice>{notice}</ui.Notice></div>}
+  {error&&<div role="alert" ref={errorPanel} tabIndex={-1}><ui.Notice tone="danger">{error}</ui.Notice></div>}{notice&&<div role="status"><ui.Notice>{notice}</ui.Notice></div>}
   {loading&&<p role="status">Đang tải các trao đổi…</p>}
   {list&&!list.configured&&<ui.Notice>Bộ theo dõi chưa được cấu hình trên server.</ui.Notice>}
   {list?.configured&&!list.engine.enabled&&<ui.Card title="Bật bộ theo dõi trước khi tạo câu hỏi"><p>Công tắc này áp dụng chung cho các lượt theo dõi của trợ lý. Mỗi câu hỏi vẫn cần bạn xem đích, nội dung và duyệt gửi riêng.</p><ui.Button busy={busy==='enable'} disabled={!!busy} onClick={()=>void enable()}>Bật bộ theo dõi</ui.Button></ui.Card>}
@@ -74,12 +82,18 @@ export function QuestionsPage(){
     {target&&!recipientLoading&&!recipients.length&&<ui.Notice>Chưa có UID phù hợp. Mở <a href="#/p/cnb_assistant/people">Con người</a>, chọn người và xác minh UID từ tài khoản Zalo này, rồi làm mới trang.</ui.Notice>}
     <ui.Field label="Câu hỏi nguyên văn" hint={`${question.length}/600 ký tự · cả nhóm sẽ thấy câu hỏi này`}><textarea className="cnb-textarea" rows={4} maxLength={600} value={question} disabled={!!busy||!!review} onChange={e=>setQuestion(e.target.value)} placeholder="Ví dụ: Phần việc đang phụ trách đã đến đâu, còn vướng gì?"/></ui.Field>
     <ui.Field label="Thời gian chờ tính từ lúc tạo"><select value={minutes} disabled={!!busy||!!review} onChange={e=>setMinutes(Number(e.target.value))}><option value={15}>15 phút</option><option value={60}>1 giờ</option><option value={240}>4 giờ</option><option value={1440}>1 ngày</option></select></ui.Field>
-    <ui.Button type="submit" busy={busy==='create'} disabled={!!busy||!!review||!healthy||!target||!recipient||!question.trim()}>Tạo nháp &amp; kiểm tra câu hỏi</ui.Button>
+    <ui.Field label="Nhận kết quả riêng qua"><select value={resultRoute} disabled={!!busy||!!review} onChange={e=>setResultRoute(e.target.value)}><option value="web">Chỉ lưu trên Web</option><option value="zalo">Chat Zalo riêng của bạn + lưu Web</option></select></ui.Field>
+    {resultRoute==='zalo'&&<><ui.Field label="UID chủ nhận kết quả" hint="Cùng tài khoản trợ lý với nhóm; quyền riêng cần còn hiệu lực ít nhất 15 phút sau hạn chờ."><select value={resultIdentity} disabled={!!busy||!!review||recipientLoading} onChange={e=>setResultIdentity(e.target.value)}><option value="">Chọn đúng nick chủ đã xác minh</option>{ownerRoutes.map(r=><option key={r.id} value={r.id} disabled={!eligibleOwnerRoutes.some(e=>e.id===r.id)}>{r.account} · UID {r.external_id}{!eligibleOwnerRoutes.some(e=>e.id===r.id)?' · quyền chưa đủ thời hạn':''}</option>)}</select></ui.Field>
+     {!privateReady&&!recipientLoading&&<ui.Notice>Chưa có chat riêng phù hợp. Mở <a href="#/p/cnb_assistant/profile">Thiết lập trợ lý</a> để bật quyền cho nick chủ, rồi bấm Tải lại UID &amp; quyền. Bạn cũng có thể chọn Chỉ lưu trên Web.</ui.Notice>}
+     <ui.Button type="button" variant="secondary" disabled={!!busy||!!review||!target||recipientLoading} onClick={()=>setOptionsRefresh(v=>v+1)}>Tải lại UID &amp; quyền</ui.Button>
+     <p className="cnb-muted">Báo riêng một lần khi có phản hồi hoặc khi hết hạn câu hỏi đã gửi. Phản hồi được trích nguyên văn tối đa 600 ký tự và dẫn về Web; chưa được coi là xác nhận hoàn tất việc. Đổi hoặc tắt quyền chat riêng sẽ chặn lượt báo đang chờ.</p></>}
+    <ui.Button type="submit" busy={busy==='create'} disabled={!!busy||!!review||!healthy||!target||!recipient||!question.trim()||!privateReady}>Tạo nháp &amp; kiểm tra câu hỏi</ui.Button>
    </form><p className="cnb-muted">Chưa gửi khi tạo nháp. Tối đa 20 trao đổi đang mở và 2 câu hỏi/người trong 24 giờ. Hiện hỗ trợ một câu hỏi và một phản hồi trong nhóm; trợ lý không tự hỏi tiếp hoặc nhắn riêng người được hỏi.</p>
   </ui.Card>
   {review&&<section ref={panel} tabIndex={-1} aria-label="Duyệt câu hỏi"><ui.Card title="2. Kiểm tra câu hỏi trước khi gửi">
    <dl className="cnb-publication-destination"><div><dt>Nhóm</dt><dd>{review.preview.title}</dd></div><div><dt>Tài khoản trợ lý</dt><dd>{review.preview.channel.replace(/^zalo-/,'')}</dd></div><div><dt>Mã nhóm</dt><dd>{review.preview.thread_id}</dd></div><div><dt>Dự án</dt><dd>{review.preview.project_title}</dd></div></dl>
    {reviewQuestion&&<p><strong>Người cần trả lời: {reviewQuestion.recipient_name} · UID {reviewQuestion.recipient_uid}</strong><br/>Hạn nhận phản hồi: {when(reviewQuestion.deadline)}</p>}
+   {reviewQuestion&&<p>Kết quả riêng: {reviewQuestion.notification_status==='awaiting_result'?`Chat Zalo của chủ · ${reviewQuestion.notification_account} · UID ${reviewQuestion.notification_uid} + lưu Web`:'Lưu trên Web'}</p>}
    <p className="cnb-publication-text">{review.preview.public_text}</p><ui.Notice>Cả nhóm đọc được câu hỏi. Chỉ phản hồi của đúng UID, bắt đầu bằng mã đối chiếu và gửi trong thời hạn mới được đưa vào kết quả riêng cho bạn. Xác nhận gửi không chứng minh người đó đã nhận hoặc đọc tin.</ui.Notice>
    <label className="cnb-check cnb-sublist"><input type="checkbox" checked={consent} disabled={!!busy} onChange={e=>setConsent(e.target.checked)}/> Tôi đã kiểm tra đúng người, tài khoản, nhóm và cho phép chia sẻ nguyên câu hỏi này với toàn bộ thành viên nhóm.</label>
    <div className="cnb-actions cnb-sublist"><ui.Button busy={busy==='approve'} disabled={!!busy||!consent||!healthy||new Date(review.preview.valid_until).getTime()<=Date.now()} onClick={()=>void approve()}>Duyệt &amp; gửi câu hỏi một lần</ui.Button><ui.Button variant="secondary" disabled={!!busy} onClick={()=>{setReview(null);setConsent(false);}}>Để bản nháp, chưa gửi</ui.Button></div>
@@ -89,10 +103,12 @@ export function QuestionsPage(){
    <div className="cnb-list">{list?.items.map(item=><article className="cnb-document-card" key={item.id}>
     <div className="cnb-row"><strong>{item.recipient_name||'Danh tính không còn khả dụng'} · {item.group_title}</strong><ui.Badge tone={item.status==='answered'?'success':'neutral'}>{label(item)}</ui.Badge></div>
     <small>{item.project_title} · tài khoản {item.channel.replace(/^zalo-/,'')} · UID {item.recipient_uid||'đã thu hồi'} · hạn {when(item.deadline)}</small>
+    <p className="cnb-muted">{notificationLabels[item.notification_status]||item.notification_status}{item.notification_uid?` · ${item.notification_account} · UID chủ ${item.notification_uid}`:''}{item.notification_finished_at?` · ${when(item.notification_finished_at)}`:''}</p>
     {item.public_text&&<p className="cnb-publication-text">{item.public_text}</p>}
     <div className="cnb-actions">{item.status==='pending'&&item.publication_status==='draft'&&<ui.Button variant="secondary" disabled={!!busy||!healthy} onClick={()=>void preview(item)}>Kiểm tra &amp; duyệt câu hỏi</ui.Button>}
      {item.status==='answered'&&<ui.Button disabled={!!busy} onClick={()=>void openResult(item)}>Đọc phản hồi có nguồn</ui.Button>}
      {['pending','waiting'].includes(item.status)&&<ui.Button variant="secondary" disabled={!!busy} onClick={()=>void cancel(item)}>Dừng theo dõi</ui.Button>}</div>
+    {['awaiting_result','queued'].includes(item.notification_status)&&<ui.Button variant="secondary" disabled={!!busy} onClick={()=>void cancelNotification(item)}>Tắt báo riêng Zalo · giữ theo dõi Web</ui.Button>}
    </article>)}</div>
    <div className="cnb-actions cnb-sublist"><ui.Button variant="secondary" disabled={!!busy||page===0} onClick={()=>setPage(p=>p-1)}>Trang trước</ui.Button><ui.Button variant="secondary" disabled={!!busy||!list?.has_more} onClick={()=>setPage(p=>p+1)}>Trang sau</ui.Button></div>
   </ui.Card>

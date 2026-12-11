@@ -81,3 +81,19 @@ Research dùng URL công khai, không gửi transcript/UID/thông tin dự án r
 Người được hỏi cần bắt đầu phản hồi bằng `[Q:AB12CD34] ` rồi nội dung. Bộ theo dõi chỉ chọn một sự kiện inbound đúng UID/account/group/project, sau kết quả provider_sent và trước hạn; nguồn có timestamp thì cũng phải trong cửa sổ. Tin trích lại mã ở giữa câu, echo, thiếu nội dung, sai người/nhóm, gửi trước câu hỏi hoặc đến muộn không được chọn. Restart sau hạn vẫn xử lý được tin đã đến đúng hạn. Không nhận lời báo xong thành completed, không sửa fact/task tự động. Kết quả là claim riêng có UID, thời điểm và sự kiện gốc, không chép nội dung vào case history.
 
 Tái dùng CaseEngine thật với CodeNode; không TurnNode hoặc generic Proactive. Coordinator có advisory lock, engineID bền và deterministic key; case đã dừng không tự mở lại. Công tắc global cases_enabled vẫn mặc định tắt; chủ bật rõ ràng tại màn này qua endpoint settings chuẩn. Quyền group/identity/project thay đổi, xóa nguồn, hết retention, expiry, hủy hoặc unknown đều được kiểm tra lại. Unknown không tự gửi lại. Giới hạn20caseđang mở và2câu hỏi/người/24giờ. Kết quả lưu trên Web; gửi báo riêng Zalo, DM nhân viên, hỏi tiếp, nhắc lại và research tự động vẫn là gate tiếp theo.
+
+## Cập nhật báo kết quả qua chat riêng — migration0018
+
+Mỗi câu hỏi mới mặc định chỉ lưu Web. Chủ có thể chọn “Chat Zalo riêng của bạn + lưu Web” với UID chủ đã xác minh cùng tài khoản Zalo của nhóm. Cả thời hạn quyền và thời hạn lưu phải bao phủ hạn chờ cộng15phút. Bản duyệt hiển thị nơi nhận riêng tách khỏi câu hỏi công khai. Chưa có quyền thì màn hướng dẫn tới Thiết lập trợ lý, rồi tải lại UID; không cấp quyền hoặc chọn người bằng tên hiển thị.
+
+Sau câu hỏi đã được provider nhận, một phản hồi có nguồn sẽ tạo báo riêng một lần gồm nhóm/người, thời điểm, tối đa600ký tự nguyên văn và hướng dẫn mở nguồn trên Web. Nếu hết hạn mà không có phản hồi hợp lệ đã tiếp nhận, chỉ báo điều đó; không suy ra người nhận không trả lời hoặc công việc chưa làm. Câu hỏi chưa gửi/hủy/unknown không bị báo nhầm là đã hỏi. Claim không trở thành completed/fact.
+
+Outbox chỉ giữ identity/access revision/source pointer/hash/outcome, không chép raw reply. Commit sending trước network; restart hoặc timeout thànhunknown, không tự retry. Kiểm lại global switch, project/group/recipient, grant/UID chủ, hash nguồn, TTL15phút và retention trước gửi qua owner-dm-reply USER-only. Nút tắt báo Zalo giữ câu hỏi/theo dõi Web; đổi quyền trước duyệt cần chủ chọn rõ fallbackWeb. Đây là báo riêng của case, chưa phải digest định kỳ hoặc hỏi tiếp.
+
+## Đơn vị kế tiếp sau báo riêng: digest định kỳ (chưa triển khai)
+
+Ưu tiên một lịch riêng do chủ bật, chọn dự án, múi giờ, kỳ và giờ gửi; mặc định tắt. Tái dùng ReportService theo kỳ và kho artifact có nguồn, tách số phát sinh trong kỳ khỏi backlog hiện tại. Chọn UID chủ qua quyền DM hiện hữu; không nhận lịch từ customer/group hoặc tự gửi báo cáo ra nhóm. Giới hạn dự án/lượt, quiet hours và ngân sách cần thể hiện rõ trên Web, không có số liệu minh họa.
+
+Hợp đồng cần chốt trước code: occurrence key duy nhất theo schedule revision + ngày/giờ/múi giờ; deadline gửi bù có giới hạn; source/grant revisions recheck lúc gửi; source xóa/retention làm report mất hiệu lực; unknown không retry. Lịch sửa/tắt không hồi occurrence cũ. UI phải có xem trước kỳ, nơi nhận, lần chạy kế tiếp và lịch sử actual outcome. Test DST/timezone, restart, hai worker, missed window, grant revoke, stale report, cross-project/owner và signed protocol trước rollout.
+
+Research opt-in tiếp tục sau gate lõi này: audit công cụ đang có, domain/query công khai, SSRF/redirect/DNS/size/time budgets, nguồn và ngày truy cập; mặc định không gửi private context ra mạng. Backup/restore và retention toàn bộ vẫn là gate vận hành riêng. Đây là kế hoạch kế tiếp, chưa được ghi PASS hoặc hứa có chức năng.

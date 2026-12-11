@@ -63,6 +63,7 @@ Chat rõ yêu cầu và flag bật mới có tool tạo báo cáo; ví dụ/trí
 Báo cáo DM xóa cùng tin gốc; tạo/refresh Web giữ bản độc lập, DM sau đó không gắn lại retention. DM mới có thể retarget cache của bản vốn từ DM; xóa tin cũ không xóa bản mới. Xóa canonical input redacts câu trả lời dẫn xuất và giữ kết quả vận chuyển provider_sent/unknown.
 
 Browser1920×1080: chat tạo weekly report→reload→receipt→reader; chọn tuần trước thấy0việc mới nhưng3việc hiện còn tồn; báo xong1task→receipt cũ bị chặn→tạo lại có1reported_done/0completed, backlog3. Mở reader đặtfocus/cuộn đúng nội dung. Nhãn kỳ invalidated vẫn đọc được. Nămviewport khôngdocumentoverflow trong lượt đo đầu; screenshot390reader xác nhận metrics xếp dọc, không cần cuộn ngang. ProtocolE2E: callback ký→DB/worker→fakeOpenAI SSE3calls→dedicated USERroute→fakeprovider1delivery; replay giữ nguyên. External model/Zalo được giả lập, không liveDMUAT. Cấu hình connector fixture ban đầu thiếu registry gây401/outbox, đã provision/sync đúng thay vì bỏ auth.
+
 ## UX25 — Từ chat riêng tới thông báo nhóm có chủ duyệt
 
 API/DB disposable: chỉ UID chủ đang có DM grant mới tạo draft từ nguyên văn tin hiện tại. Callback lặp không thêm draft/ack. Preview cố định account/groupID/project/text, digest/revision/TTL; không có all-member consent hoặc heartbeat worker mới thì chưa xếp gửi. Edit/revoke/expiry/archived project/wrong DM destination/cross-owner/HTTPauth/extra fields bị chặn. Approve lặp không gửi lần hai. Intent sending commit trước provider; hai worker không trùng, timeout hoặc restart ở sending thành unknown và không tự retry. Retention xóa payload nhưng giữ provider_sent. Group replies và publication cùng guard15giây.
@@ -70,6 +71,7 @@ API/DB disposable: chỉ UID chủ đang có DM grant mới tạo draft từ ngu
 Browser fixture1920×1080: DMdraft xuất hiện đúng nhóm→Sửa & xem trước→đích/nội dung rõ; nút gửi disabled khi chưatick. Tick→sửa→reviewmới cần consentmới; reload giữ nội dung. Xác nhận→queued→provider_sent; Webdraft preview/hủy không gửi. Nămviewport1920×1080,1440×900,1280×720,1024×768,390×844 khôngdocumentoverflow; reader390 xếp đích dọc, consoleerrors[].
 
 Actual signed callback→real PostgreSQL/background worker→dedicated scoped GROUProute→fakeprovider: mỗiDM tạo1USERack, sauWebapproval gửi1GROUPmessage đúngg1 và nội dung đãduyệt. Caseđầu chủsửa nội dung, casecuối giữnguyên; tổng2USER+2GROUP, replay không tăng. Finalfixture schema bổsung riêng triggerprojectpolicy cuối, không chạy lạiSQL/checksum; freshfullsuite kiểmtracảmigrationcuối từđầu. Đây là protocolUATgiảlập; không gửiZalothật hoặc cấpgrantthật trongheartbeat. Chưa có scheduledgroupsend, tựchọntàiliệuriêngđểpháthành, gửi file, DMstaff hoặc boundedinterviewcase.
+
 ## Bounded question cases — migration0017
 
 | Case | Thao tác và kết quả bắt buộc | Bằng chứng tự động |
@@ -86,3 +88,18 @@ Actual signed callback→real PostgreSQL/background worker→dedicated scoped GR
 | Q10 | CHAT-only/không auth/khác owner/extra owner field → không đọc hoặc sửa; câu hỏi không được sửa qua publication API | draft_is_immutable_and_http_is_owner_only |
 
 Các tên rút gọn trỏ đến `tests/group_question_cases.py`, chạy qua Integration trong `test_integration.py`. PostgreSQL và CaseEngine là thật trên DB disposable; provider Zalo trong test là fake. Browserfixture đã thử bước bật→chọn UID→nháp→reload→duyệt→signed observed reply→đọc nguồn→hủy nháp khác; chưa coi đây là live Zalo UAT. Các gate ngoài bảng vẫn giữ nguyên trạng thái trước.
+
+## Case báo kết quả riêng — migration0018
+
+| Case | Kết quả bắt buộc | Tự động |
+|---|---|---|
+| N01 | Mặc định Web không tạo outbox/gửi DM; chọn Zalo cần verified owner, cùng account, đủ grant và retention | default_web… / opt_in_requires… / disabled_dm_feature… |
+| N02 | Group approved send → reply → báo riêng1USER đúng UID; lưu nguồn/Web, không tự hoàn tất việc | durable_sending… / uses_scoped_user_endpoint… |
+| N03 | Timeout chỉ báo cho câu hỏi provider đã nhận; nháp hết hạn không báo đã hỏi | timeout_reports_only… / unapproved_question_expiry… |
+| N04 | Grant đổi trước duyệt → chặn; chủ tắt báo riêng rõ ràng mới tiếp tục Web | grant_change_before_group_approval… |
+| N05 | Grant revoke/renew, group revoke, source delete/change giữa stage/send hoặc globaloff → chặn | revoked_grant… / renewed_grant… / group_revoked… / source_deleted… / source_change… / engine_off… |
+| N06 | Tắt báo riêng giữ theo dõi Web; hủy question hủy private intent | cancel_private_report… / cancel_question… |
+| N07 | Worker restart/timeout/2workers/replay không lặp tin; sending bền trước provider | interrupted_delivery… / timeout_from_provider… / concurrent_workers… / durable_sending… |
+| N08 | Qua15phút không gửi bù; retention redacts route/source refs; owner khác/customer không đọc/hủy | late_delivery_window… / other_owner… |
+
+Tên rút gọn nằm trong `tests/question_result_cases.py`. Connector/model bên ngoài vẫn được fake trong tự động; DB, CaseEngine và dịch vụ nghiệp vụ là thật. Live owner report cần chủ bật grant và UAT riêng, không tự cấp quyền từ testcase.

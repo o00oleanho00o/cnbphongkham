@@ -29,6 +29,7 @@ from .plugin import CnbPlugin
 from .processing import ProcessingService
 from .project_briefs import ProjectBriefs
 from .publications import Publications
+from .question_results import QuestionResults
 from .reminders import ReminderService
 from .reports import ReportService
 from .work import WorkService
@@ -281,6 +282,8 @@ class GroupQuestionBody(Body):
     question: str = Field(min_length=1, max_length=600)
     wait_minutes: int = Field(default=1440, ge=15, le=1440)
     request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    result_route: Literal["web","zalo"] = "web"
+    result_identity_id: str | None = Field(default=None,max_length=128)
 
 
 def routes(plugin: CnbPlugin) -> APIRouter:
@@ -307,6 +310,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.post("/group-questions/{question_id}/cancel")
     async def question_cancel(question_id: str, body: ReminderCancel, request: Request):
         return await guarded(questions.cancel(actor(request), question_id, body.revision))
+
+    @router.post("/group-questions/{question_id}/notification/cancel")
+    async def question_notification_cancel(question_id: str, body: ReminderCancel, request: Request):
+        return await guarded(QuestionResults(plugin).cancel(actor(request),question_id,body.revision))
 
     @router.get("/publications/targets")
     async def publication_targets(request: Request):

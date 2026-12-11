@@ -380,3 +380,39 @@ Mở `http://192.168.100.188:8091/ui/web/#/p/cnb_assistant/questions` → Bật 
 Kiểm chứng cuối: **195/195 PASS157.774s**, focused **14/14 PASS33.958s**, Ruff F/I, Docker/TypeScript/Vite build và diffcheck đạt. Browser1920×1080 và bốn kích thước khác đã kiểm; signed callback → PostgreSQL/CaseEngine thật → scoped GROUP route → fake provider chỉ1tin; replay giữ nguyên. Kết quả riêng có nguồn, hủy nháp qua Web hoạt động. Đây là fake connector UAT, chưa chứng nhận live Zalo của tính năng hỏi mới. Fixture đã dọn đủ containers/volumes/network, tab22 đóng và viewport reset; không có command session còn chạy. Chỉ hai untracked cũ package-pormpt-no-commit và skill cache được giữ nguyên.
 
 Phần kế tiếp theo ASSISTANT_JOURNEYS: báo kết quả riêng qua Zalo khi có grant do chủ bật, hỏi tiếp với giới hạn và duyệt phù hợp, digest định kỳ, research opt-in và các gate backup/restore/retention toàn bộ. Không gọi toàn bộ sản phẩm complete. Automation44f0987f-4df6-4ba4-8c33-90be1a96bed9 còn hữu ích; không tạo automation/chat/worker trùng. Điểm khôi phục là main0017; không chạy lại SQL cũ, không downgrade hoặc tự bật quyền. Kết thúc đơn vị an toàn và release lease; lần tiếp theo acquire/renew trước khi sửa.
+
+## WIP: báo kết quả riêng cho chủ — 12/12/2026
+
+Coordinator đã acquire lease zalo-integration-2010; main0017/aaa9f909 khỏe, không worker/chat mới. Đã đọc lại PRODUCT_SPEC/SECURITY_SPEC/IMPLEMENTATION_PLAN, OwnerAccess, ReminderWorker và connector owner-dm-reply. Thiết kế: tùy chọn theo từng câu hỏi, mặc định chỉ Web; chọn Zalo cần UID chủ đã xác minh cùng account, DM grant có hiệu lực qua hạn chờ+15phút. Báo trả lời là trích dẫn có nguồn/chưa xác minh hoặc báo hết hạn chỉ khi provider đã nhận câu hỏi; không model, không tự hỏi tiếp hoặc xác nhận task.
+
+Draft0018 thêm outbox metadata/source references, không chép raw reply. Stage commit sending trước network; interruption thànhunknown không retry. Recheck group/project/recipient/source/owner grant revision và retention tại delivery; chỉ dùng /owner-dm-reply, không generic/group route. Đang nối UI/kiểm thử; chưa gọi tính năng hoàn thiện, chưa build/apply18/main hoặc bật quyền thật. Ruff F/I và format backend ban đầu đạt. Baseline14 group question đang chạy sau refactor result_on, chưa claimPASS.
+
+## Kiểm chứng báo riêng đang tiếp tục — 12/12/2026
+
+Focused owner result15/15PASS51.499s; baseline group question14/14PASS32.683s sau refactor result_on. InitialDocker/TS/Vite build b24c70b5 PASS. Đã thêm UI chọn Web/Zalo, tải UID chủ cùng account, kiểm tra hạn, bản duyệt hiện nơi nhận riêng và nút tắt báo Zalo giữ theo dõi Web; màn giữ defaultWeb. Thêm5case hardening: grant đổi trước group approval cần explicit fallbackWeb, renewedrevision không hồi intent cũ, sourceđổi/globaloff/grouprevoke giữa stage/send đều chặn. Full215 đang chạy trên snapshot trước refinementretention cuối; chưa claim finalPASS.
+
+Review bổ sung: private route phải có cả grant và thời hạn lưu vượt deadline15phút; nếu DM feature tắt không hiển thị route. Thêm test cho hai trường hợp và đang rebuild snapshot cuối. Đã truy cập tài liệu official PostgreSQL17 explicit-locking HTTP200; dùng row-share cho authority/source qua provider call và durable marker/outbox/advisory lock hiện hữu, không thêm framework. Main vẫn0017, không autoenable cases hoặc DM/grant/live gửi.
+
+## Snapshot kiểm chứng private result — 12/12/2026
+
+Full215/215PASS219.581s trên snapshot trước refinement DM-feature/retention cuối. Focused21 và full216 cuối đang chạy, chưa đánh dấu PASS. FinalDocker/TS/Vite build exit0 image1f1b4941f97ac8de7555b14113a8aaf90d0c18fd164ea79df665b2c04d8f777c; RuffF/I đạt. Fixture cnb-result-ui-check riêng8092 đã áp0001–0018, Web/DB healthy; seed khởi tạo operator/project/identity thành công nhưng gọi fake connector trước ready bịconnectionrefused. Helper idempotent, đang kiểm ready rồi chạy lại, không đụngmain. Browser UAT sẽ kiểm0grant→hướng dẫn bật riêng→chọnUID→review→1GROUP→reply→1USER report→replay/cancel, không giảlập thành live Zalo.
+
+## UAT báo riêng đang chạy — 12/12/2026
+
+Focused21/21PASS48.894s sau DM feature/retention guard; full215PASS219.581s trước guardcuối, full216 đang thu. Browserfixture8092/0018: defaultWeb; chọnZalokhi0grant→khôngcóUID/nútcreatebịchặn→linkThiếtlậptrợlýđúng→UIDchủđãtải→bật7ngày/30ngàylưutrênfixture→backHỏi&theodõi→UIDchủtựtảiđúng→TảilạiUIDgiữngười/câuhỏi→previewhiệnđíchprivate/côngkhaitáchriêng→duyệt1câuhỏi. Đanginjectsignedobservedreplyvàkiểm1USERreport. Khôngbậtgrantmain, khôngliveZalo. Mọiapp/DB/worker/destinationroutingtrongfixturelàthật, chỉconnectorbridgeproviderlàfake.
+
+## Đã xong UAT private report; đang chốt timestamp — 12/12/2026
+
+Full216/216PASS222.007s, focused21/21PASS48.894s; initialfull215PASS219.581s. Browser1920×1080:0grant→hướngdẫnđúng→chủbậtgrantfixture7ngày/lưu30→tảiUIDđúng→refreshgiữngười/câuhỏi→reviewhiệnUIDchủvàđíchnhóm→duyệt→1GROUPg1→signedobservedreply→1USERsynthetic-owner report. Report ghi claim/chưa kiểm chứng, trích nguyên văn và hướng dẫn Web. Reload hiển thị actualprovider_sent/time và Đọc nguồn hoạt động. Replay giữ2deliveries(1GROUP+1USER). Câu2 tắt báo riêng→statuscanceled, questionvẫnpending/reviewchỉWeb→hủyquestion,0queue. DB2casesdone/proactive0; receipt1provider_sent+1canceled, khôngcopyrawreply.
+
+Nămviewport khôngoverflow:1920×1080document1905,1440×9001425,1280×7201265,1024×7681009,390×844375. Screenshotdesktop/mobileđãxem, consoleerrors[]; viewportreset/tab23đóng. Fixturecnb-result-ui-checkđãteardown3containers/3volumes/network. KhôngliveZalo hoặcgrantmain.
+
+Review cuối chỉnh label “Nhận phản hồi lúc” dùng received_at, tách rõ source_at; thêm testcase có nguồn và giờ tiếp nhận lệch5phút. Build cuối8abbe0901643b62d97f1f8c6ce0f5a084b8e278c2f360614ecb117b9cbbcd48a đang thu exitcode, full217 đang chạy; chưa claim finalPASS. Không còn sửa khác. Main vẫn0017/aaa9f909 trước commit/runner18. Next chỉ chốt checks→commit→apply18/recreateassistant→health/counts/push, không tự bật quyền.
+
+## Private owner result: kiểm chứng hoàn tất — 12/12/2026
+
+Full cuối **217/217 PASS229.828s**, bao gồm testcase phân biệt source_at và received_at lệch5phút. Focused trước refinement timestamp **21/21 PASS48.894s**; full216/216PASS222.007s trước refinement này. Docker/TypeScript/Vite build cuối exit0, image **8abbe0901643b62d97f1f8c6ce0f5a084b8e278c2f360614ecb117b9cbbcd48a**. Ruff F/I và diffcheck đạt. Không còn source code chưa kiểm chứng sau build/full cuối.
+
+Hành trình Web và signed connector protocol đã đạt trên fixture: chưa có grant thì chỉ Web và hướng dẫn đúng chỗ bật; bật grant synthetic qua Web, chọn UID chủ cùng account; review tách nhóm/người hỏi và nơi nhận riêng;1GROUP câu hỏi→1observed reply→1USER báo riêng đúng chủ, claim có nguồn và giờ nhận. Reload giữ trạng thái provider_sent và nguồn. Replay không tăng2deliveries. Tắt báo Zalo của câu2 giữ question/reviewWeb, rồi hủy question; không gửi thêm,0pendingpublication. Browser1920×1080 và1440×900/1280×720/1024×768/390×844 không overflow, console errors rỗng. Tab23 đóng, viewport reset. Fixture3containers/3volumes/network đã dọn; không có command session hoặc worker thử còn chạy.
+
+Main trước rollout vẫn0017/aaa9f909, healthy;0DMgrantactive,0question,0publicationqueue, cases_enabledfalse. Không bật quyền hoặc gửi Zalo thật trong lượt này. Bản mới cần runner chỉ thêm0018 rồi recreate assistant giữ volumes/phiên, kiểm tra heartbeat/counts và push integration. Không merge base/forcepush. Chức năng mới tùy chọn từng câu hỏi, mặc địnhWeb, chặn route/source/grant/retention thay đổi, không retryunknown, không tự hoàn tất việc. Đã cập nhật E2E_CASES/ASSISTANT_JOURNEYS/operator README; digest kế tiếp còn là kế hoạch, research/backup gates chưa hoàn thành.
