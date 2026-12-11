@@ -66,3 +66,12 @@ Tri thức về dự án: chọn project → **Tài liệu** → nhập TXT/Mark
 Tải TXT/Markdown hoặc dán nội dung vào **Tài liệu → Thêm tài liệu mới → Lưu tài liệu**. Nguồn được chia đoạn để trợ lý tìm và đọc trong chat riêng ngay; **không cần duyệt từng dòng**. Mở **AI Chat**, hỏi theo chủ đề, rồi bấm nút nguồn để xem đúng đoạn. Bản ghi cuộc họp giữ nhãn nguồn tham khảo chưa kiểm chứng; không tự coi đề xuất là quyết định hay thông tin hiện tại.
 
 Nếu muốn ghi nhớ chính thức một ý quan trọng: mở bản gốc, chọn dòng đầu và cuối hoặc một kết quả tìm kiếm, viết ngắn gọn ý chính, chọn loại và lưu chờ xác nhận hoặc xác nhận khi đã kiểm tra. Trong **Tri thức**, lọc các ý chờ, tick các ý đã đọc và bấm **Xác nhận N ý đã chọn**. Batch chỉ áp dụng trang đang chọn, tối đa50; nếu có ý đã đổi revision, chưa ý nào được duyệt. Các ý đã được chủ sửa cần sửa riêng, xem lịch sử và lý do. Việc xác nhận không cấp quyền trả lời ra nhóm.
+
+### Lệnh của chủ đã xác minh trong nhóm
+
+Sau khi nhóm đã bật Trả lời và nick chủ đã liên kết UID ở Con người, @ đúng tài khoản trợ lý:
+- `nhắc mọi người mai 9h họp`: gửi thông báo ngay trong nhóm hiện tại với nội dung này.
+- `lên lịch ngày mai đi họp lúc 9h cho tôi`: lưu Công việc nội bộ đúng project của nhóm, trả ngày/giờ cụ thể. Chưa có nhắc tự động theo giờ.
+- Lệnh sang nhóm khác, giao cho người chưa chọn, ngày/giờ thiếu hoặc đã qua cần làm rõ; không tự gửi/giao việc.
+
+Chỉ nội dung chủ vừa ghi công khai được dùng để thông báo; tài liệu riêng tải lên không tự có quyền chia sẻ trong nhóm. Test live11/12 lúc23:24–23:25 đã quan sát thông báo và xác nhận lịch synthetic trong AgentTest; không gửi nhóm khác.

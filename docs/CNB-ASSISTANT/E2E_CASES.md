@@ -32,3 +32,6 @@ PASS API + browser1920×1080: một hồ sơ chủ, profile persisted và giốn
 ## UX20 — Hai transcript dài không cần duyệt từng dòng
 
 PASS API + browser1920×1080: private source ready ngay sau upload, Vietnamese lexical search→đoạn nguyên văn→đúng locator, chat tool/citation persisted và source handoff. Browser batch3/correction/history + import/reload pass. Main2 nguồn backfill5/64 chunks và Web/model thật đã trả lời từ cả hai; không tự tạo confirmed facts hoặc public grant. Bulk stale/cross-scope rollback trong integration tests. Markdown unsafe HTML/images/links excluded. Không gọi toàn bộ case engine/scheduler/owner DM complete.
+
+## Owner group commands
+API 89-test suite PASS; live AgentTest23:24–23:25 đã thấy thông báo synthetic và lưu lịch12/12/2026 09:00 với xác nhận chưa có nhắc tự động. Dedupe/restart/revoke/quoted-command guards kiểm tra bằng synthetic integration. Không gọi owner DM/scheduler complete.

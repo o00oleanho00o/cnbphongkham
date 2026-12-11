@@ -413,17 +413,225 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         }
         return await GroupChannels(self.plugin).configure(self.owner, "test", "synthetic-group", values)
 
-    async def queued_group_question(self, message_id="group-question"):
+    async def queued_group_question(
+        self, message_id="group-question", body="Mấy giờ làm việc?", sender="synthetic-customer"
+    ):
         return await self.plugin.accept(
             InboundMessage(
                 "zalo-test",
                 "synthetic-group",
-                "synthetic-customer",
+                sender,
                 message_id,
-                "Mấy giờ làm việc?",
+                body,
                 {"thread_type": "group"},
             )
         )
+
+    async def verified_group_owner(self, account="test"):
+        people = PeopleService(self.plugin)
+        person = await people.create(self.owner, "Synthetic command owner")
+        return await people.confirm(
+            self.owner,
+            {
+                "provider": "zalo",
+                "account": account,
+                "external_id": "synthetic-owner",
+                "person_id": person["id"],
+                "is_owner": True,
+                "confirm_ownership": True,
+            },
+        )
+
+    async def test_owner_calendar_commits_task_before_send_and_recovers_once(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner()
+        event = await self.queued_group_question(
+            "calendar-command", "@Synthetic lên lịch ngày mai đi họp lúc 9h cho tôi", "synthetic-owner"
+        )
+        service = GroupReplies(self.plugin)
+        prepared = await service.prepare_one(model=ScriptedModel([]))
+        self.assertEqual(prepared["status"], "prepared")
+        tasks = await self.plugin.tasks(self.owner, project_id=self.project["id"])
+        self.assertEqual(len(tasks), 1)
+        from zoneinfo import ZoneInfo
+
+        self.assertEqual(tasks[0]["due_at"].astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).hour, 9)
+        self.assertEqual(tasks[0]["title"], "đi họp")
+        stored = (
+            await self.plugin._all(
+                "SELECT command_event_id,evidence_quote FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent",
+                {},
+            )
+        )[0]
+        self.assertEqual(stored["command_event_id"], event["event_id"])
+        self.assertIn("lên lịch", stored["evidence_quote"])
+
+        async def send_after_commit(body):
+            self.assertEqual(len(await self.plugin.tasks(self.owner, project_id=self.project["id"])), 1)
+            self.assertIn("Đã lưu việc", body["text"])
+            self.assertIn("tự động chưa được bật", body["text"])
+            return {"status": "provider_sent"}
+
+        sender = AsyncMock(side_effect=send_after_commit)
+        # A new worker resumes a committed intent after interruption, without rerunning the command.
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        self.assertEqual((await service.tick(send=sender))["status"], "idle")
+        await self.queued_group_question(
+            "calendar-command", "@Synthetic lên lịch ngày mai đi họp lúc 9h cho tôi", "synthetic-owner"
+        )
+        self.assertEqual(len(await self.plugin.tasks(self.owner, project_id=self.project["id"])), 1)
+        sender.assert_awaited_once()
+
+    async def test_group_announcement_uses_only_current_owner_text_not_private_memory(self):
+        from cnb_assistant.assistant_profile import DEFAULTS, AssistantProfile
+        from cnb_assistant.group_replies import GroupReplies
+
+        await AssistantProfile(self.plugin).save(
+            self.owner, {**DEFAULTS, "private_context": "DO-NOT-SHARE-PRIVATE"}
+        )
+        await self.group_policy()
+        await self.verified_group_owner()
+        await self.queued_group_question(
+            "announce-command", "@Synthetic Nhắc mọi người mai 9h họp", "synthetic-owner"
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        self.assertEqual(sender.await_args.args[0]["text"], "Nhắc cả nhóm: Mai 9h họp")
+        self.assertEqual(sender.await_args.args[0]["thread_id"], "synthetic-group")
+        self.assertEqual(await self.plugin.tasks(self.owner, project_id=self.project["id"]), [])
+        self.assertNotIn("PRIVATE", sender.await_args.args[0]["text"])
+
+    async def test_group_command_spoof_and_wrong_account_never_create_owner_work(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner(account="another-account")
+        await self.queued_group_question(
+            "spoof-command", "@Synthetic lên lịch ngày mai họp lúc 9h", "synthetic-owner"
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        self.assertIn("chủ workspace đã xác minh", sender.await_args.args[0]["text"])
+        self.assertEqual(await self.plugin.tasks(self.owner, project_id=self.project["id"]), [])
+
+    async def test_revoke_owner_after_preparation_cancels_announcement(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        identity = await self.verified_group_owner()
+        await self.queued_group_question(
+            "revoke-command", "@Synthetic Nhắc mọi người mai 9h họp", "synthetic-owner"
+        )
+        service = GroupReplies(self.plugin)
+        prepared = await service.prepare_one()
+        await PeopleService(self.plugin).revoke(self.owner, identity["id"], 1)
+        sender = AsyncMock()
+        self.assertEqual((await service.deliver(prepared["event_id"], send=sender))["status"], "canceled")
+        sender.assert_not_awaited()
+
+    async def test_flood_defers_prepared_owner_intent_without_dropping_or_duplicate_work(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner()
+        service = GroupReplies(self.plugin)
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        await self.queued_group_question("before-command")
+        await service.tick(model=ScriptedModel([reply('{"lines":[0]}')]), send=sender)
+        await self.queued_group_question("after-command", "tạo việc kiểm tra dữ liệu", "synthetic-owner")
+        self.assertEqual((await service.tick(model=ScriptedModel([]), send=sender))["status"], "deferred")
+        self.assertEqual(len(await self.plugin.tasks(self.owner, project_id=self.project["id"])), 1)
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_group_reply SET finished_at=now()-interval '30 seconds',next_attempt_at=now()-interval '1 second' WHERE tenant_id=:tenant"
+                ),
+                {"tenant": self.tenant},
+            )
+        self.assertEqual(
+            (await service.tick(model=ScriptedModel([]), send=sender))["status"], "provider_sent"
+        )
+        self.assertEqual(len(await self.plugin.tasks(self.owner, project_id=self.project["id"])), 1)
+        self.assertEqual(sender.await_count, 2)
+
+    async def test_named_group_command_cannot_redirect_to_another_destination(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner()
+        await self.queued_group_question(
+            "named-command", "nhắc lên nhóm Other Group mai 9h họp", "synthetic-owner"
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        self.assertEqual(sender.await_args.args[0]["thread_id"], "synthetic-group")
+        self.assertIn("chưa có thông báo nào được gửi sang nhóm khác", sender.await_args.args[0]["text"])
+        self.assertNotIn("Nhắc cả nhóm:", sender.await_args.args[0]["text"])
+
+    async def test_owner_calendar_and_intake_do_not_deadlock_or_duplicate(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner()
+        await self.queued_group_question("concurrent-command", "tạo việc kiểm tra dữ liệu", "synthetic-owner")
+        service = GroupReplies(self.plugin)
+        await asyncio.wait_for(
+            asyncio.gather(service.prepare_one(), IntakeService(self.plugin).process_one()), timeout=5
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual((await service.tick(send=sender))["status"], "provider_sent")
+        self.assertEqual(len(await self.plugin.tasks(self.owner, project_id=self.project["id"])), 1)
+        sender.assert_awaited_once()
+
+    async def test_owner_calendar_confirmation_uses_the_configured_timezone(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_project SET timezone='Asia/Tokyo' WHERE tenant_id=:tenant AND id=:id"
+                ),
+                {"tenant": self.tenant, "id": self.project["id"]},
+            )
+        await self.group_policy()
+        await self.verified_group_owner()
+        await self.queued_group_question(
+            "zone-command", "lên lịch ngày mai đi họp lúc 9h cho tôi", "synthetic-owner"
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual((await GroupReplies(self.plugin).tick(send=sender))["status"], "provider_sent")
+        self.assertIn("Asia/Tokyo", sender.await_args.args[0]["text"])
+        self.assertNotIn("giờ Việt Nam", sender.await_args.args[0]["text"])
+
+    async def test_quoted_owner_command_is_not_executed_as_an_instruction(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.verified_group_owner()
+        await self.queued_group_question(
+            "meta-command",
+            "@Synthetic câu lệnh “nhắc mọi người mai 9h họp” hoạt động thế nào?",
+            "synthetic-owner",
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender)
+        self.assertNotIn("Nhắc cả nhóm:", sender.await_args.args[0]["text"])
+        self.assertIn("chưa gửi lời nhắc", sender.await_args.args[0]["text"])
+        self.assertEqual(await self.plugin.tasks(self.owner, project_id=self.project["id"]), [])
 
     async def test_group_policy_requires_explicit_publication_and_retention(self):
         with self.assertRaises(CnbError):
@@ -714,7 +922,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.queued_group_question("second")
         self.assertEqual(
             (await service.tick(model=ScriptedModel([reply('{"lines":[0]}')]), send=sender))["status"],
-            "canceled",
+            "deferred",
         )
         await self.queued_group_question("expired")
         async with self.engine.begin() as conn:

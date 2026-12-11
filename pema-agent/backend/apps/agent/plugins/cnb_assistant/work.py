@@ -19,9 +19,12 @@ class WorkService:
         self.plugin = plugin
         self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
 
-    async def create_task(
-        self, actor: ActorContext, project_id: str, values: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def create_task(self, actor, project_id, values):
+        actor.require_owner()
+        async with self.plugin.db.engine.begin() as conn:
+            return await self.create_task_on(conn, actor, project_id, values)
+
+    async def create_task_on(self, conn, actor, project_id, values):
         actor.require_owner()
         if not values["title"].strip():
             raise CnbError(422, "Tên task không được để trống.")
@@ -34,25 +37,62 @@ class WorkService:
             source = await MemoryService(self.plugin).source(actor, project_id, source_id)
             evidence_line(source["body"], line or 0, quote)
         task_id = uuid.uuid4().hex
-        async with self.plugin.db.engine.begin() as conn:
-            await conn.execute(
-                text("""INSERT INTO agent_rt.cnb_task
-              (tenant_id,agent,id,project_id,title,kind,assignee_id,due_at,source_id,source_line,evidence_quote)
-              VALUES (:tenant,:agent,:id,:project,:title,:kind,:assignee,:due,:source,:line,:quote)"""),
-                {
-                    **self.scope,
-                    "id": task_id,
-                    "project": project_id,
-                    "title": values["title"].strip(),
-                    "kind": values.get("kind", "owner"),
-                    "assignee": values.get("assignee_id"),
-                    "due": values.get("due_at"),
-                    "source": source_id,
-                    "line": line,
-                    "quote": quote,
-                },
+        event_id = values.get("command_event_id")
+        if event_id:
+            verified = (
+                await conn.execute(
+                    text("""SELECT e.id FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+            JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+            JOIN agent_rt.cnb_identity i ON i.tenant_id=e.tenant_id AND i.agent=e.agent AND i.account=substr(c.channel,6) AND i.provider='zalo' AND i.external_id=e.sender_id
+            JOIN agent_rt.cnb_workspace_owner o ON (o.tenant_id,o.agent,o.person_id)=(i.tenant_id,i.agent,i.person_id)
+            WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.id=:event AND e.project_id=:project
+            AND e.origin='inbound' AND c.channel LIKE 'zalo-%' AND c.listen AND c.respond
+            AND p.status='active' AND p.retention_days IS NOT NULL
+            AND i.is_owner AND i.confirmed_by=:owner
+            FOR SHARE OF e,c,p,i,o"""),
+                    {**self.scope, "event": event_id, "project": project_id, "owner": actor.subject},
+                )
+            ).first()
+            if not verified:
+                raise CnbError(403, "Lệnh không đến từ UID chủ đã xác minh trong scope này.")
+        inserted = await conn.execute(
+            text("""INSERT INTO agent_rt.cnb_task
+          (tenant_id,agent,id,project_id,title,kind,assignee_id,due_at,source_id,source_line,evidence_quote,command_event_id)
+          VALUES (:tenant,:agent,:id,:project,:title,:kind,:assignee,:due,:source,:line,:quote,:event)
+          ON CONFLICT(tenant_id,agent,command_event_id) DO NOTHING RETURNING id"""),
+            {
+                **self.scope,
+                "id": task_id,
+                "project": project_id,
+                "title": values["title"].strip(),
+                "kind": values.get("kind", "owner"),
+                "assignee": values.get("assignee_id"),
+                "due": values.get("due_at"),
+                "source": source_id,
+                "line": line,
+                "quote": quote,
+                "event": event_id,
+            },
+        )
+        if inserted.scalar_one_or_none() is None:
+            existing = (
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT id,revision,state FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND command_event_id=:event"
+                        ),
+                        {**self.scope, "event": event_id},
+                    )
+                )
+                .mappings()
+                .one()
             )
-            await self.plugin._audit(conn, actor, "task.created", "task", task_id)
+            return {
+                **dict(existing),
+                "duplicate": True,
+                "assignment_message_sent": False,
+            }
+        await self.plugin._audit(conn, actor, "task.created", "task", task_id)
         return {"id": task_id, "revision": 1, "state": "open", "assignment_message_sent": False}
 
     async def change_task(
