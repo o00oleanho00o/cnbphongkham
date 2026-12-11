@@ -8,8 +8,9 @@ import {PeoplePage} from "./people-page";
 import {ChatPage} from "./chat-page";
 import {InboxPage} from "./inbox-page";
 import {ReportsPage} from "./reports-page";
+import {ChannelsPage} from "./channels-page";
 
-const tabs = [{id:"day",label:"My Day"},{id:"inbox",label:"Action Inbox"},{id:"chat",label:"AI Chat"},{id:"context",label:"Context Studio"},{id:"memory",label:"Memory Explorer"},{id:"work",label:"Công việc"},{id:"reports",label:"Reports"},{id:"people",label:"People & Identity"}] as const;
+const tabs = [{id:"day",label:"My Day"},{id:"inbox",label:"Action Inbox"},{id:"chat",label:"AI Chat"},{id:"context",label:"Context Studio"},{id:"memory",label:"Memory Explorer"},{id:"work",label:"Công việc"},{id:"reports",label:"Reports"},{id:"channels",label:"Channels"},{id:"people",label:"People & Identity"}] as const;
 
 export function CnbPage() {
   const [projects,setProjects]=useState<Project[]>([]);
@@ -52,5 +53,6 @@ export function CnbPage() {
     {active&&tab==="memory"&&<MemoryPage key={active.id} project={active} onChanged={load}/>}
     {active&&tab==="work"&&<WorkPage key={active.id} project={active} onChanged={load}/>}
     {active&&tab==="reports"&&<ReportsPage key={active.id} project={active}/>}
+    {active&&tab==="channels"&&<ChannelsPage key={active.id} project={active}/>}
   </div>;
 }

@@ -19,7 +19,11 @@ Invoke-RestMethod http://localhost:8091/health
 docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml stop
 ```
 
-Chỉ mock/synthetic ingress được kiểm chứng. Zalo live/QR chưa gắn vào stack này vì standalone connector owner auth/JWKS và live UAT chưa hoàn tất. Connector code có chế độ `STRICT_ADMISSION=true` cho deployment riêng; không bật bằng cách lấy credential Clinic. Chưa bật outbound; không tạo connector key thật hoặc thu dữ liệu khách hàng trước security gates/UAT. `respond=true` bị từ chối. Generic runtime không xử lý inbound CNB; durable receiver ghi allowed events trước ACK.
+Chỉ mock/synthetic ingress được kiểm chứng. Standalone connector owner auth/JWKS và Channels/Identity Web đã có; profile connector live chưa chạy và QR/live UAT chưa hoàn tất. Connector có `STRICT_ADMISSION=true` cho deployment riêng. `respond=true` bị từ chối; durable receiver ghi allowed events trước ACK.
+
+Trong CNB, tạo project có retention policy rồi chọn Channels. Map bằng đúng account ID và thread ID; kênh thực tế là `zalo-<account-id>`. Mapping mới luôn giữ listen tắt. Owner duyệt listen trên mapping, sau đó dùng “Đồng bộ listen đã duyệt” ở tài khoản để gửi allowlist do server tính sang connector. Pause chặn tiếp nhận CNB ngay; cần đồng bộ lại để dừng capture tại connector. Project archived hoặc thiếu retention sẽ không được capture/derive work.
+
+People & Identity cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Owner identity yêu cầu checkbox xác nhận riêng; record không tạo tài khoản đăng nhập hoặc tự cấp outbound. Reports lưu riêng theo project/kỳ, tự vô hiệu hóa khi task/request/nguồn thay đổi và “Tạo lại” tăng revision. Background scheduler, publication và sending chưa triển khai.
 
 Khi operator đã hoàn tất security review và có Zalo test account, connector profile dùng `--profile connector`. Tạo account và QR chỉ qua CNB Web owner; không mở port Zalo ra host. Việc bật profile là hành động vận hành riêng, chưa được chạy trong các test hiện tại. Bật profile cần `CNB_ZALO_SECRET` và sau khi account được tạo cần đặt `CNB_CONNECTOR_KEY` bằng key issued by the agent connector page; nếu để trống, connector sẽ không đăng ký kênh và không thu dữ liệu.
 

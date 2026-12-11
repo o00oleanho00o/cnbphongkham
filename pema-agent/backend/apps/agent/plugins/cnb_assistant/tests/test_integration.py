@@ -11,6 +11,7 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import psycopg
@@ -292,6 +293,189 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(identity["permissions_granted"])
 
+    async def test_identity_revoke_is_revision_checked_and_conversation_can_pause(self):
+        people = PeopleService(self.plugin)
+        person = await people.create(self.owner, "Revoke fixture")
+        identity = await people.confirm(
+            self.owner,
+            {
+                "provider": "zalo",
+                "account": "cnb-test",
+                "external_id": "uid-revoke",
+                "person_id": person["id"],
+            },
+        )
+        with self.assertRaises(CnbError) as stale:
+            await people.revoke(self.owner, identity["id"], 2)
+        self.assertEqual(stale.exception.status, 409)
+        revoked = await people.revoke(self.owner, identity["id"], 1)
+        self.assertEqual(revoked["revoked"], identity["id"])
+        conversation = await self.conversation()
+        paused = await self.plugin.update_conversation(
+            self.owner, conversation["id"], {"revision": 1, "title": "Paused synthetic", "listen": False}
+        )
+        self.assertFalse(paused["listen"])
+        with self.assertRaises(CnbError) as stale_conversation:
+            await self.plugin.update_conversation(
+                self.owner, conversation["id"], {"revision": 1, "listen": True}
+            )
+        self.assertEqual(stale_conversation.exception.status, 409)
+
+    async def test_conversation_resume_requires_policy_and_archive_stops_capture(self):
+        no_policy = await self.plugin.create_project(self.owner, {"title": "Policy required"})
+        mapping = await self.plugin.create_conversation(
+            self.owner, {"project_id": no_policy["id"], "channel": "zalo-test", "thread_id": "policy-test"}
+        )
+        with self.assertRaises(CnbError) as denied:
+            await self.plugin.update_conversation(self.owner, mapping["id"], {"revision": 1, "listen": True})
+        self.assertEqual(denied.exception.status, 422)
+        await self.conversation()
+        await self.plugin.update_project(
+            self.owner, self.project["id"], {"title": "Archived", "revision": 1, "status": "archived"}
+        )
+        accepted = await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test",
+                "synthetic-group",
+                "staff",
+                "archive-test",
+                "must not persist",
+                "inbound",
+                is_group=True,
+            )
+        )
+        self.assertFalse(accepted["accepted"])
+        self.assertEqual(await self.plugin.events(self.owner), [])
+
+    async def test_pause_stops_new_capture_and_pending_intake(self):
+        mapping = await self.conversation()
+        await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test",
+                "synthetic-group",
+                "staff",
+                "before-pause",
+                "Cần kiểm tra",
+                "inbound",
+                is_group=True,
+            )
+        )
+        await self.plugin.update_conversation(self.owner, mapping["id"], {"revision": 1, "listen": False})
+        accepted = await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test",
+                "synthetic-group",
+                "staff",
+                "after-pause",
+                "Cần không lưu",
+                "inbound",
+                is_group=True,
+            )
+        )
+        self.assertFalse(accepted["accepted"])
+        await IntakeService(self.plugin).run_batch()
+        events = await self.plugin.events(self.owner)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["status"], "review")
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+
+    async def test_retention_revocation_stops_pending_processing_and_capture(self):
+        await self.conversation()
+        await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test",
+                "synthetic-group",
+                "staff",
+                "before-revoke",
+                "Cần đánh giá",
+                "inbound",
+                is_group=True,
+            )
+        )
+        await self.plugin.update_project(
+            self.owner,
+            self.project["id"],
+            {"title": "Retention removed", "revision": 1, "retention_days": None},
+        )
+        accepted = await self.plugin.accept(
+            ObservedMessage(
+                "zalo-test",
+                "synthetic-group",
+                "staff",
+                "after-revoke",
+                "do not collect",
+                "inbound",
+                is_group=True,
+            )
+        )
+        self.assertFalse(accepted["accepted"])
+        await IntakeService(self.plugin).run_batch()
+        self.assertEqual((await self.plugin.events(self.owner))[0]["status"], "review")
+        self.assertEqual(
+            (await self.plugin.connector_listen_policy(self.owner, "test"))["listen_group_ids"], []
+        )
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+
+    async def test_connector_allowlists_derive_only_from_approved_account_mappings(self):
+        group = await self.conversation()
+        await self.plugin.create_conversation(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "channel": "zalo-test",
+                "thread_id": "allowed-dm",
+                "is_group": False,
+                "listen": True,
+            },
+        )
+        await self.plugin.create_conversation(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "channel": "zalo-other",
+                "thread_id": "wrong-account",
+                "is_group": True,
+                "listen": True,
+            },
+        )
+        await self.plugin.create_conversation(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "channel": "zalo-test",
+                "thread_id": "paused-group",
+                "is_group": True,
+                "listen": False,
+            },
+        )
+        policy = await self.plugin.connector_listen_policy(self.owner, "test")
+        self.assertEqual(policy["listen_group_ids"], ["synthetic-group"])
+        self.assertEqual(policy["listen_user_ids"], ["allowed-dm"])
+        self.assertEqual(policy["allowlist"], {"mode": "list", "user_ids": []})
+        self.assertFalse(policy["respond_to_groups"])
+        await self.plugin.update_conversation(self.owner, group["id"], {"revision": 1, "listen": False})
+        self.assertEqual(
+            (await self.plugin.connector_listen_policy(self.owner, "test"))["listen_group_ids"], []
+        )
+
+    async def test_identity_namespace_rebinding_requires_revoke(self):
+        people = PeopleService(self.plugin)
+        person = await people.create(self.owner, "Namespace fixture")
+        values = {
+            "provider": "zalo",
+            "account": "first",
+            "external_id": "same-uid",
+            "person_id": person["id"],
+        }
+        first = await people.confirm(self.owner, values)
+        await people.confirm(self.owner, {**values, "account": "second"})
+        with self.assertRaises(CnbError) as duplicate:
+            await people.confirm(self.owner, values)
+        self.assertEqual(duplicate.exception.status, 409)
+        await people.revoke(self.owner, first["id"], 1)
+        rebound = await people.confirm(self.owner, values)
+        self.assertNotEqual(first["id"], rebound["id"])
+
     async def test_request_intake_is_atomic_and_idempotent_without_external_promise(self):
         conversation = await self.conversation()
         await self.plugin.persist_event(
@@ -525,6 +709,27 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await client.get("/dashboard", headers={"Authorization": "Bearer owner"})).status_code, 200
             )
+            self.assertEqual(
+                (await client.patch("/connector/accounts/test/listen", json={})).status_code, 401
+            )
+            self.assertEqual(
+                (
+                    await client.patch(
+                        "/connector/accounts/test/listen",
+                        headers={"Authorization": "Bearer owner"},
+                        json={"listen_group_ids": ["unmapped"]},
+                    )
+                ).status_code,
+                422,
+            )
+            with patch(
+                "cnb_assistant.routes.ConnectorAdmin.call", new=AsyncMock(return_value={"id": "test"})
+            ) as connector:
+                synced = await client.patch(
+                    "/connector/accounts/test/listen", headers={"Authorization": "Bearer owner"}, json={}
+                )
+                self.assertEqual(synced.status_code, 200)
+                self.assertEqual(connector.await_args.args[3]["listen_group_ids"], [])
 
     async def test_source_delete_removes_derived_memory_work_and_inbox(self):
         memory = MemoryService(self.plugin)

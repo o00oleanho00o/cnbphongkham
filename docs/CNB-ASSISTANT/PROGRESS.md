@@ -6,12 +6,12 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 |---|---|---|
 | A Audit/contracts | audit và ADR ban đầu xong; tiếp tục kiểm chứng khi tích hợp | Lead |
 | B Deployment | compose/profile/schema/auth độc lập đang chạy; backup/restore chưa kiểm chứng | Lead |
-| C Zalo/identity | strict admission, auth BFF/JWKS, identity API đã có; Channels UI/live UAT còn thiếu | Lead |
+| C Zalo/identity | strict admission, auth BFF/JWKS, Channels mapping/allowlist UI, identity verify/revoke UI đã có; live UAT còn thiếu | Lead |
 | D Second Brain | text/transcript + evidence/fact/review/correction/delete + UI đã có; file parsing/consolidation còn thiếu | Lead |
 | E Work/cases | request intake/task transition/inbox/owner chat đã có; commitments/case/scheduler còn thiếu | Lead |
-| F Dashboard | project scope, context/memory/work/people/inbox/chat/reports; cần regression/responsive | Lead |
+| F Dashboard | project scope, context/memory/work/people/inbox/chat/reports/channels; browser Channels/Identity/Reports + 5 viewport qua | Lead |
 | G Jobs/reports | private report có dedupe/invalidation; scheduler và delivery chưa có | Lead |
-| H Integration | 36/36 CNB PASS; 5/5 strict connector PASS ở checkpoint trước; live NOT RUN | Lead |
+| H Integration | 42/42 CNB PASS; 5/5 strict connector PASS ở checkpoint trước; live NOT RUN | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -46,4 +46,10 @@ Action Inbox and AI Chat UI are integrated into the same project-scoped shell. R
 
 Intake/chat/inbox/recovery/report slice đã kiểm chứng: **36 tests PASS, 17.638s** trên PostgreSQL disposable. Report chỉ owner/project, sinh trùng cùng kỳ được khóa/dedupe, task/request/project thay đổi hoặc source bị xóa sẽ xóa body cũ và invalidate; tạo lại cùng ID tăng revision. UI Reports nối API thật, có phân trang/loading/error và không gọi outbound. Count toàn bộ task tách khỏi giới hạn 100 dòng hiển thị.
 
-Docker build các plugin UI + migrate + start exit 0; health CNB OK. Ruff F/I qua sau sửa import, 3 file được format. Lần gọi lint bằng runtime thiếu uv đã fail, sau đó dùng container uv riêng qua. Chưa browser-test tab Reports; không tính build là UAT. R0.1–R0.3 vẫn PARTIAL; R0.4–R0.5 chưa qua gate. Next atomic task: Channels mapping/QR controls và People identity UI, kèm revocation tests và browser verification trên instance synthetic riêng.
+Docker build các plugin UI + migrate + start exit 0; health CNB OK. Ruff F/I qua sau sửa import, 3 file được format. Lần gọi lint bằng runtime thiếu uv đã fail, sau đó dùng container uv riêng qua. Chưa browser-test tab Reports; không tính build là UAT. R0.1–R0.3 vẫn PARTIAL; R0.4–R0.5 chưa qua gate. Next atomic task: bounded background processing/dead-letter và case engine, sau đó scheduler/private digest.
+
+## Checkpoint 11/12/2026 19:03 (Asia/Ho_Chi_Minh)
+
+Channels/identity slice đã hoàn tất ở mức local API/UI: conversation mapping luôn tạo với listen tắt; owner bật/tắt bằng revision guard; active project + retention policy bắt buộc trước capture; archive và pause chặn event mới. Allowlist gửi connector được server tính từ mapping `zalo-<account>` đã duyệt, không nhận danh sách tùy ý từ body và luôn tắt response/group response. People UI thêm liên kết Zalo theo namespace account + external UID, bắt owner confirmation riêng và revoke revision-checked.
+
+Kiểm chứng: PostgreSQL suite **42/42 PASS, 26.507s**, gồm retention revoke regression. Strict connector suite trước đó 5/5 PASS. Docker UI noEmit/Vite và full assistant image build exit 0. Browser synthetic :8092 đã xác minh map listen off → duyệt → pause, identity link/revoke + owner checkbox gate, report create → task mutation invalidates → regenerate v2. Reports/Channels/People đều không tràn document ở 1920×1020, 1440×900, 1280×720, 1024×768, 390×844 sau sửa `min-w-0` shared shell; console error log trống. Screenshot desktop/narrow được xem trong tool output, chưa xuất file repo. Fixture containers/volumes/network đã xóa; CNB :8091 đã cập nhật image mới, health OK và `needs_setup=true`; connector live chưa bật. Next: bounded worker/dead-letter, commitments/cases, scheduler/private digest; live Zalo vẫn cần operator UAT.

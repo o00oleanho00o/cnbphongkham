@@ -84,7 +84,7 @@ function Shell({ email }: { email: string }) {
           </div>
         </nav>
       </aside>
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-7">
+      <main className="min-w-0 mx-auto w-full max-w-6xl p-4 md:p-7">
         {failed.length > 0 && (
           <div className="mb-4">
             <Notice tone="warning">Không tải được trang của plugin: {failed.join(", ")}</Notice>

@@ -9,7 +9,7 @@
 .cnb-columns { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; }
 .cnb-create { margin-bottom:16px; }
 .cnb-create label { display:block; font-size:12px; font-weight:650; margin-bottom:6px; }
-.cnb-create-row { display:flex; gap:8px; }
+.cnb-create-row { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }
 .cnb-create-row input { min-height:38px; flex:1; border:1px solid #cbd8e3; border-radius:8px; padding:0 10px; font:inherit; }
 .cnb-create-row input:focus { outline:3px solid #bde4f7; border-color:#0b4f94; }
 .cnb-create textarea { width:100%; border:1px solid #cbd8e3; border-radius:8px; padding:10px; resize:vertical; font:inherit; }
@@ -35,6 +35,13 @@
 .cnb-report-body { white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.6 inherit; }
 .cnb-page :is(.cnb-row,.cnb-fact)>div { min-width:0; overflow-wrap:anywhere; }
 .cnb-actions { flex-wrap:wrap; }
+.cnb-check { display:flex; align-items:center; gap:6px; min-height:38px; font-size:13px; }
+.cnb-check input { accent-color:#0b4f94; }
+.cnb-qr { display:flex; align-items:center; flex-wrap:wrap; gap:10px; width:100%; padding:10px; margin-top:8px; border:1px solid #dce7ef; border-radius:8px; background:#f8fbfd; }
+.cnb-qr img { width:180px; height:180px; image-rendering:auto; }
+.cnb-divider { height:1px; margin:20px 0; background:#e6edf2; }
+.cnb-page h3 { margin:0 0 10px; color:#083a6e; font-size:16px; }
+.cnb-page select { min-height:38px; border:1px solid #cbd8e3; border-radius:8px; padding:0 10px; background:white; font:inherit; }
 .cnb-memory-form { display:grid; grid-template-columns:1.2fr 90px 1.4fr 1.4fr auto; align-items:end; gap:10px; }
 .cnb-sublist { margin-top:18px; }
 .cnb-fact { display:flex; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid #e6edf2; }
@@ -48,6 +55,7 @@
 .cnb-row:first-child { border-top:0; }
 .cnb-row strong,.cnb-row small { display:block; }
 .cnb-row small { color:#6b7f8f; margin-top:3px; font-size:12px; }
+@media (max-width: 1100px) { .cnb-form-row,.cnb-memory-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width: 900px) { .cnb-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .cnb-columns { grid-template-columns:1fr; } }
 @media (max-width: 760px) { .cnb-form-row,.cnb-memory-form { grid-template-columns:1fr; } }
 @media (max-width: 560px) { .cnb-header { flex-direction:column; } .cnb-grid { grid-template-columns:1fr; } .cnb-scope select { min-width:0; width:100%; } }

@@ -34,7 +34,7 @@ class IntakeService:
             event = (
                 (
                     await conn.execute(
-                        text("""SELECT e.id,e.project_id,e.body,e.origin,e.sender_id,e.conversation_id,e.source_at,e.received_at,c.listen,p.status project_status,p.timezone
+                        text("""SELECT e.id,e.project_id,e.body,e.origin,e.sender_id,e.conversation_id,e.source_at,e.received_at,c.listen,p.status project_status,p.timezone,p.retention_days
               FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c
               ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
               JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(e.tenant_id,e.agent,e.project_id)
@@ -50,7 +50,7 @@ class IntakeService:
             if event is None:
                 return None
             params = {**self.scope, "event": event["id"], "project": event["project_id"]}
-            if not event["listen"] or event["project_status"] != "active":
+            if not event["listen"] or event["project_status"] != "active" or event["retention_days"] is None:
                 await conn.execute(
                     text("""UPDATE agent_rt.cnb_event SET status='review',last_error='policy_changed',revision=revision+1
                   WHERE tenant_id=:tenant AND agent=:agent AND id=:event"""),

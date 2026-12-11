@@ -64,6 +64,13 @@ class ConversationBody(Body):
     respond: bool = False
 
 
+class ConversationChange(Body):
+    revision: int = Field(ge=1)
+    title: str = Field(default="", max_length=300)
+    listen: bool = False
+    respond: bool = False
+
+
 class FactBody(Body):
     source_id: str = Field(min_length=1, max_length=128)
     line: int = Field(ge=1)
@@ -133,11 +140,6 @@ class IdentityBody(Body):
 class ConnectorAccountBody(Body):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,57}$")
     label: str = Field(min_length=1, max_length=100)
-
-
-class ConnectorListenBody(Body):
-    listen_group_ids: list[str] = Field(default_factory=list, max_length=1000)
-    listen_user_ids: list[str] = Field(default_factory=list, max_length=1000)
 
 
 def routes(plugin: CnbPlugin) -> APIRouter:
@@ -327,6 +329,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     async def create_conversation(body: ConversationBody, request: Request) -> dict[str, Any]:
         return await guarded(plugin.create_conversation(actor(request, body.project_id), body.model_dump()))
 
+    @router.patch("/conversations/{conversation_id}")
+    async def update_conversation(conversation_id: str, body: ConversationChange, request: Request):
+        return await guarded(plugin.update_conversation(actor(request), conversation_id, body.model_dump()))
+
     @router.get("/inbox")
     async def inbox(request: Request, state: str = "open", project_id: str | None = None) -> dict[str, Any]:
         if state not in {"open", "resolved", "dismissed"}:
@@ -356,22 +362,16 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         )
 
     @router.patch("/connector/accounts/{account_id}/listen")
-    async def connector_listen(account_id: str, body: ConnectorListenBody, request: Request):
+    async def connector_listen(account_id: str, body: Body, request: Request):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
             raise HTTPException(422, "account_id không hợp lệ.")
+        policy = await guarded(plugin.connector_listen_policy(actor(request), account_id))
         return await guarded(
             connector_admin.call(
                 actor(request),
                 "PATCH",
                 "/accounts/" + account_id,
-                {
-                    **body.model_dump(),
-                    "respond_to_groups": False,
-                    "group_allowlist": {"mode": "list", "group_ids": []},
-                    "allowlist": {"mode": "list", "user_ids": []},
-                    "auto_accept_friends": False,
-                    "auto_react_enabled": False,
-                },
+                policy,
             )
         )
 

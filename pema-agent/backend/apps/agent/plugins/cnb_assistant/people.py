@@ -59,7 +59,13 @@ class PeopleService:
             raise CnbError(422, "Owner phải xác nhận trực tiếp UID này thuộc mình trong Web.")
         identity_id = uuid.uuid4().hex
         async with self.plugin.db.engine.begin() as conn:
-            params = {**self.scope, **values, "id": identity_id, "by": actor.subject}
+            params = {
+                **self.scope,
+                **values,
+                "is_owner": bool(values.get("is_owner", False)),
+                "id": identity_id,
+                "by": actor.subject,
+            }
             found = (
                 await conn.execute(
                     text("""SELECT id FROM agent_rt.cnb_identity WHERE tenant_id=:tenant AND agent=:agent

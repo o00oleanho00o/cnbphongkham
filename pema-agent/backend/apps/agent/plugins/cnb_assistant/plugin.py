@@ -59,8 +59,10 @@ class CnbPlugin:
             row = (
                 (
                     await conn.execute(
-                        text("""SELECT id,project_id,listen FROM agent_rt.cnb_conversation
-              WHERE tenant_id=:tenant AND agent=:agent AND channel=:channel AND thread_id=:thread AND is_group=:group"""),
+                        text("""SELECT c.id,c.project_id,c.listen FROM agent_rt.cnb_conversation c
+              JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+              WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.channel=:channel AND c.thread_id=:thread AND c.is_group=:group
+              AND p.status='active' AND p.retention_days IS NOT NULL"""),
                         {
                             "tenant": self.tenant,
                             "agent": self.agent,
@@ -222,8 +224,10 @@ class CnbPlugin:
             conversation = (
                 (
                     await conn.execute(
-                        text("""SELECT listen FROM agent_rt.cnb_conversation
-              WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND project_id=:project"""),
+                        text("""SELECT c.listen,p.status,p.retention_days FROM agent_rt.cnb_conversation c
+              JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+              WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.id=:id AND c.project_id=:project
+              FOR SHARE OF c,p"""),
                         {
                             "tenant": self.tenant,
                             "agent": self.agent,
@@ -235,7 +239,11 @@ class CnbPlugin:
                 .mappings()
                 .first()
             )
-            if conversation is None or (require_listen and not conversation["listen"]):
+            if (
+                conversation is None
+                or conversation["status"] != "active"
+                or (require_listen and (not conversation["listen"] or conversation["retention_days"] is None))
+            ):
                 raise CnbError(403, "Kênh chưa được owner cho phép lắng nghe.")
             event_id = uuid.uuid4().hex
             try:
@@ -375,6 +383,78 @@ class CnbPlugin:
                 raise CnbError(409, "Thread đã được mapping hoặc project không tồn tại.") from err
             await self._audit(conn, actor, "conversation.created", "conversation", conversation_id)
         return {"id": conversation_id, "listen": bool(values.get("listen", False)), "respond": False}
+
+    async def update_conversation(
+        self, actor: ActorContext, conversation_id: str, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        actor.require_owner()
+        revision = values.get("revision")
+        if not isinstance(revision, int) or revision < 1:
+            raise CnbError(422, "Cần revision hiện tại của conversation.")
+        if values.get("respond", False):
+            raise CnbError(403, "CNB chưa bật outbound response.")
+        async with self.db.engine.begin() as conn:
+            params = {"tenant": self.tenant, "agent": self.agent, "id": conversation_id}
+            current = (
+                (
+                    await conn.execute(
+                        text("""SELECT c.revision,p.status,p.retention_days
+                FROM agent_rt.cnb_conversation c JOIN agent_rt.cnb_project p
+                ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+                WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.id=:id FOR UPDATE OF c,p"""),
+                        params,
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if current is None or current["revision"] != revision:
+                raise CnbError(409, "Conversation đã thay đổi hoặc không còn tồn tại.")
+            if values.get("listen") and (current["status"] != "active" or current["retention_days"] is None):
+                raise CnbError(422, "Cần project active và retention policy trước khi lắng nghe.")
+            result = await conn.execute(
+                text("""UPDATE agent_rt.cnb_conversation SET title=:title,listen=:listen,
+                  revision=revision+1,approved_by=:by,approved_at=now()
+                  WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND revision=:revision"""),
+                {
+                    "tenant": self.tenant,
+                    "agent": self.agent,
+                    "id": conversation_id,
+                    "revision": revision,
+                    "title": str(values.get("title", "")).strip(),
+                    "listen": bool(values.get("listen", False)),
+                    "by": actor.subject,
+                },
+            )
+            if result.rowcount != 1:
+                raise CnbError(409, "Conversation đã thay đổi hoặc không còn tồn tại.")
+            await self._audit(conn, actor, "conversation.updated", "conversation", conversation_id)
+        return {
+            "id": conversation_id,
+            "revision": revision + 1,
+            "listen": bool(values.get("listen", False)),
+            "respond": False,
+        }
+
+    async def connector_listen_policy(self, actor: ActorContext, account_id: str) -> dict[str, Any]:
+        """Capture allowlists derive only from explicitly approved mappings with a retention policy."""
+        actor.require_owner()
+        rows = await self._all(
+            """SELECT c.thread_id,c.is_group FROM agent_rt.cnb_conversation c
+            JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+            WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.channel=:channel AND c.listen
+            AND p.status='active' AND p.retention_days IS NOT NULL""",
+            {"channel": "zalo-" + account_id},
+        )
+        return {
+            "listen_group_ids": sorted({r["thread_id"] for r in rows if r["is_group"]}),
+            "listen_user_ids": sorted({r["thread_id"] for r in rows if not r["is_group"]}),
+            "respond_to_groups": False,
+            "group_allowlist": {"mode": "list", "group_ids": []},
+            "allowlist": {"mode": "list", "user_ids": []},
+            "auto_accept_friends": False,
+            "auto_react_enabled": False,
+        }
 
     async def inbox(
         self, actor: ActorContext, state: str = "open", project_id: str | None = None
