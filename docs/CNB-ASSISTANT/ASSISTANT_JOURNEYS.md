@@ -97,3 +97,11 @@ Outbox chỉ giữ identity/access revision/source pointer/hash/outcome, không 
 Hợp đồng cần chốt trước code: occurrence key duy nhất theo schedule revision + ngày/giờ/múi giờ; deadline gửi bù có giới hạn; source/grant revisions recheck lúc gửi; source xóa/retention làm report mất hiệu lực; unknown không retry. Lịch sửa/tắt không hồi occurrence cũ. UI phải có xem trước kỳ, nơi nhận, lần chạy kế tiếp và lịch sử actual outcome. Test DST/timezone, restart, hai worker, missed window, grant revoke, stale report, cross-project/owner và signed protocol trước rollout.
 
 Research opt-in tiếp tục sau gate lõi này: audit công cụ đang có, domain/query công khai, SSRF/redirect/DNS/size/time budgets, nguồn và ngày truy cập; mặc định không gửi private context ra mạng. Backup/restore và retention toàn bộ vẫn là gate vận hành riêng. Đây là kế hoạch kế tiếp, chưa được ghi PASS hoặc hứa có chức năng.
+
+## Lịch báo cáo riêng — migration0019
+
+Mở menu **Lịch báo cáo**, hoặc **Báo cáo → Đặt lịch báo cáo riêng và xem lịch sử**. Chọn1–4dự án đang hoạt động có retention, giờ/múi giờ, ngày hoặc tuần, loại kỳ và nơi nhận. Xem trước ba lần kế tiếp rồi **Lưu lịch tắt**. **Bật lịch** là thao tác riêng. Sửa lịch cũng lưu tắt; kiểm tra rồi bật lại. **Chạy thử · chỉ Web** tạo bản thật trong lịch sử, không gửi Zalo. Bản lịch không ghi đè bản thủ công; muốn dữ liệu hiện tại thì tạo bản thử mới. Mọi bản có thời hạn lưu và nguồn, trạng thái gửi thực tế.
+
+Muốn nhận Zalo: trước tiên xác minh UID chủ và bật chat riêng tại Thiết lập trợ lý; sau đó chọn tài khoản/UID ở lịch. Quyền phải bao phủ lần chạy kế tiếp cộng15phút. Quiet hours theo múi giờ lịch, không chấp nhận giờ gửi nằm trong khung yên lặng. Không tự gửi nhóm hoặc người khác. Khi quyền/phạm vi đổi, xem lý do, sửa/xem trước/bật lại; không dùng grant mới để hồi tin cũ. Unknown cần kiểm tra chat, không bấm gửi lại mù.
+
+Rollout theo runner compose chuẩn chỉ thêm0019_private_digests.sql, giữ namedvolumes/secrets/phiên; không chạy lại SQL cũ hoặc hạ schema. Featureflag digests_enabled mặc địnhfalse ở plugin; profileCNB bậtworker nhưng không có lịch enabled cho đến khi chủ tạo/bật. Heartbeat/error hiện trên màn lịch. Sau outage bỏ các kỳ cũ, xét một kỳ gần nhất trong15phút. Backup/restore/retention toàn bộ và research opt-in vẫn là gate riêng chưa hoàn tất.

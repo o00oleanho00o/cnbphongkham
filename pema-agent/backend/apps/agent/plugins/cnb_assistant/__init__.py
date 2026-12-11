@@ -5,6 +5,7 @@ from __future__ import annotations
 from agent_app.plugins import PluginContext
 
 from .connector_auth import ConnectorAdmin, public_routes
+from .digest_worker import DigestWorker
 from .group_question_case import question_case
 from .group_questions import GroupQuestions, QuestionCoordinator
 from .group_replies import GroupReplies
@@ -21,6 +22,8 @@ def register(ctx: PluginContext) -> None:
     ctx.provide("cnb-assistant", plugin)
     ctx.register_routes(routes(plugin))
     ctx.register_routes(public_routes(ConnectorAdmin(ctx)), kind="hooks")
+    if ctx.config.get("digests_enabled", False):
+        ctx.register_job("digests", DigestWorker(plugin).run)
     if ctx.config.get("group_questions_enabled", False):
         ctx.register_case(question_case(GroupQuestions(plugin).advance))
         ctx.register_job("group-questions", QuestionCoordinator(plugin).run)

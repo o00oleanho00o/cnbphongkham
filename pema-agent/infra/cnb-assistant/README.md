@@ -152,3 +152,11 @@ Khi tạo câu hỏi ở **Hỏi & theo dõi**, chọn **Nhận kết quả riê
 Bản duyệt hiển thị rõ người được hỏi, nhóm nhận câu hỏi và nick chủ nhận kết quả riêng. Câu hỏi gửi sau khi duyệt; kết quả riêng gửi một lần sau phản hồi hợp lệ hoặc hết hạn câu hỏi đã được provider nhận. Báo trả lời trích tối đa600ký tự, có thời điểm và chỉ dẫn mở nguồn trên Web, vẫn là claim chưa xác minh. Trạng thái Zalo đã nhận lệnh gửi không chứng minh bạn đã đọc.
 
 Nút **Tắt báo riêng Zalo · giữ theo dõi Web** chỉ tắt báo đang chờ của trao đổi đó. Quyền chat riêng đổi/thu hồi sẽ chặn các intent cũ; bật lại không hồi sinh intent. Hủy question cũng hủy báo đang chờ. Unknown không tự retry; qua15phút sau khi kết quả sẵn sàng không gửi bù. Việc tắt hoặc hủy trên Web không thu hồi tin đã đến Zalo. Mặc định vẫn chỉ Web, không tự bật grant hay gửi nhóm/nhân viên. Dùng migration runner rồi recreate assistant, giữ volumes/phiên như hướng dẫn cập nhật ở trên.
+
+## Lịch báo cáo riêng — migration0019
+
+Mở menu **Lịch báo cáo**, hoặc **Báo cáo → Đặt lịch báo cáo riêng và xem lịch sử**. Chọn1–4dự án đang hoạt động có retention, giờ/múi giờ, ngày hoặc tuần, loại kỳ và nơi nhận. Xem trước ba lần kế tiếp rồi **Lưu lịch tắt**. **Bật lịch** là thao tác riêng. Sửa lịch cũng lưu tắt; kiểm tra rồi bật lại. **Chạy thử · chỉ Web** tạo bản thật trong lịch sử, không gửi Zalo. Bản lịch không ghi đè bản thủ công; muốn dữ liệu hiện tại thì tạo bản thử mới. Mọi bản có thời hạn lưu và nguồn, trạng thái gửi thực tế.
+
+Muốn nhận Zalo: trước tiên xác minh UID chủ và bật chat riêng tại Thiết lập trợ lý; sau đó chọn tài khoản/UID ở lịch. Quyền phải bao phủ lần chạy kế tiếp cộng15phút. Quiet hours theo múi giờ lịch, không chấp nhận giờ gửi nằm trong khung yên lặng. Không tự gửi nhóm hoặc người khác. Khi quyền/phạm vi đổi, xem lý do, sửa/xem trước/bật lại; không dùng grant mới để hồi tin cũ. Unknown cần kiểm tra chat, không bấm gửi lại mù.
+
+Rollout theo runner compose chuẩn chỉ thêm0019_private_digests.sql, giữ namedvolumes/secrets/phiên; không chạy lại SQL cũ hoặc hạ schema. Featureflag digests_enabled mặc địnhfalse ở plugin; profileCNB bậtworker nhưng không có lịch enabled cho đến khi chủ tạo/bật. Heartbeat/error hiện trên màn lịch. Sau outage bỏ các kỳ cũ, xét một kỳ gần nhất trong15phút. Backup/restore/retention toàn bộ và research opt-in vẫn là gate riêng chưa hoàn tất.

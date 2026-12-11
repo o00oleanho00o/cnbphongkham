@@ -6,6 +6,7 @@ import { PeoplePage } from "./people-page";
 import { RemindersPage } from "./reminders-page";
 import { PublicationsPage } from "./publications-page";
 import { QuestionsPage } from "./questions-page";
+import { DigestsPage } from "./digests-page";
 import { sdk } from "./sdk";
 import "./style.css";
 
@@ -20,5 +21,6 @@ sdk.register("cnb_assistant", {
     {id: "reminders", title: "Lịch & nhắc hẹn", component: RemindersPage},
     {id: "publications", title: "Gửi lên nhóm", component: PublicationsPage},
     {id: "questions", title: "Hỏi & theo dõi", component: QuestionsPage},
+    {id: "digests", title: "Lịch báo cáo", component: DigestsPage},
   ],
 });

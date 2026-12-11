@@ -35,3 +35,4 @@ reminders_enabled = true
 report_generation_enabled = true
 publications_enabled = true
 group_questions_enabled = true
+digests_enabled = true

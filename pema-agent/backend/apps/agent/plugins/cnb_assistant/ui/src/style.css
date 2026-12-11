@@ -151,3 +151,5 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-publication-destination{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;margin:16px 0}
 .cnb-publication-destination dt{font-size:.85rem;color:var(--text-muted,#64748b)}
 .cnb-publication-destination dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
+
+.cnb-digest-projects{display:grid;gap:.5rem;border:1px solid var(--border,#d7e0e8);border-radius:.5rem;padding:.75rem;min-width:0}.cnb-digest-projects legend{padding:0 .25rem;font-weight:600}.cnb-digest-projects label{display:flex;align-items:center;gap:.625rem;min-height:2rem;cursor:pointer}.cnb-digest-projects input{width:1.125rem;height:1.125rem;flex-shrink:0}.cnb-digest-projects span{overflow-wrap:anywhere}

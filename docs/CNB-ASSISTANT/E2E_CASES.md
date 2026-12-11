@@ -103,3 +103,18 @@ Các tên rút gọn trỏ đến `tests/group_question_cases.py`, chạy qua In
 | N08 | Qua15phút không gửi bù; retention redacts route/source refs; owner khác/customer không đọc/hủy | late_delivery_window… / other_owner… |
 
 Tên rút gọn nằm trong `tests/question_result_cases.py`. Connector/model bên ngoài vẫn được fake trong tự động; DB, CaseEngine và dịch vụ nghiệp vụ là thật. Live owner report cần chủ bật grant và UAT riêng, không tự cấp quyền từ testcase.
+
+## D01–D10 — Báo cáo riêng định kỳ, migration0019
+
+- D01: preview3lần/zone/day-week/DST, lưu tắt, bật/tắt/sửa và revision conflict.
+- D02: bản thử chỉWeb dù lịchZalo; tối đa4preview/giờ, 3lịchactive, create/replay dedupe.
+- D03: canonical report cho1–4dự án, kỳtrước/hiện tại, tách backlog/hoạt động; occurrence giữ bản riêng, không ghi đè thủ công.
+- D04: realtimer sau restart gửi1USER đúngUID, khôngGROUP; restart/replay không tăng gửi.
+- D05: haiworker guard, preparedsending durable, crash/timeout thànhunknown không retry.
+- D06: outage nhiều kỳ ghi gap/missed và chỉ xét latestslot trong15phút; qua giờ/quiet chặn gửi.
+- D07: revokegrant, đổi lịch/globaloff sau stage, xóa nguồn, sourceage, archiveproject chặn byte gửi.
+- D08: readrun/sharedreportbyID/verifyrefs không bypass source/retention; expiry prune bỏ body/pointers và giữ delivery outcome.
+- D09: unauth/CHATonly/ownerkhác/namespacekhác/extraactorfields bị chặn.
+- D10: browser1920×1080 tạo/preview/lưu/bật/test/read/source/work/edit/reload/history, 4breakpoints phụ khôngoverflow.
+
+Tự động: digest_calendar tests và20PostgreSQLcases trong digest_cases.py qua Integration. Ngoài Zalo/model dùng fake; kết quả browser/protocol và fullsuite thực tế ghi trong TEST_REPORT, không coi đây là nghiệm thu gửi Zalo thật.

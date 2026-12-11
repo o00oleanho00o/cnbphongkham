@@ -1,7 +1,7 @@
 import {useEffect,useRef} from 'react';
 import {ui} from './sdk';
 import {type Citation} from './types';
-export interface SavedReport {id:string;period:string;status:string;revision:number;generated_at:string;label?:string|null;kind?:string|null;timezone?:string|null;body?:string;artifact?:ReportArtifact}
+export interface SavedReport {id:string;period:string;status:string;revision:number;generated_at:string;label?:string|null;kind?:string|null;timezone?:string|null;body?:string;artifact?:ReportArtifact;digest_run_id?:string|null}
 interface ReportTask {id:string;title:string;state:string;state_label:string;due_at:string|null}
 interface Commitment {id:string;quote:string;status_label:string;due_at:string|null}
 interface Change {task_id:string;title:string;from_label:string;to_label:string;at:string}
@@ -16,6 +16,7 @@ export function ReportView({report,onNavigate,onOpenSource,onRefresh}:{report:Sa
  return <section ref={root} tabIndex={-1} aria-label="Nội dung báo cáo"><ui.Card title={a.label} aside={<ui.Badge tone="neutral">{a.project_title} · riêng tư</ui.Badge>}>
   <p className="cnb-muted">Dữ liệu lúc {when(a.as_of,a.timezone)} ({a.timezone}) · Phiên bản {report.revision}</p>
   {a.origin==='owner_dm'&&<ui.Notice>Bản này được tạo từ chat riêng Zalo và sẽ xóa theo thời hạn lưu tin gốc. Chọn “Tạo lại với dữ liệu hiện tại” trên Web để giữ bản độc lập.</ui.Notice>}
+  {a.origin==='digest'&&<ui.Notice>Bản này thuộc một lần chạy theo lịch và giữ theo thời hạn của lần chạy đó. Xem kết quả gửi hoặc tạo bản xem thử mới tại <a href="#/p/cnb_assistant/digests">Lịch báo cáo</a>.</ui.Notice>}
   {a.window&&<ui.Notice>Hoạt động được tính tới {when(a.window.observed_until,a.timezone)}. Mốc cuối kỳ không được tính trùng sang kỳ kế tiếp.</ui.Notice>}
   {a.activity&&<section className="cnb-sublist" aria-label="Hoạt động trong kỳ"><h3>Hoạt động trong kỳ</h3><dl className="cnb-report-metrics">{[['Việc mới',a.activity.tasks_created],['Yêu cầu mới',a.activity.requests_created],['Việc có lượt báo xong',a.activity.reported_done_tasks],['Việc có lượt chủ xác nhận xong',a.activity.completed_tasks]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>{a.activity.changes.length===0?<p>Chưa có lần đổi trạng thái nào được ghi nhận trong kỳ này.</p>:<details><summary>Xem {a.activity.changes.length}/{a.activity.changes_total} lần đổi trạng thái</summary><div className="cnb-list">{a.activity.changes.map((item,i)=><div className="cnb-row" key={`${item.task_id}-${i}`}><div><strong>{item.title}</strong><small>{item.from_label} → {item.to_label}</small></div><small>{when(item.at,a.timezone)}</small></div>)}</div></details>}</section>}
   <section className="cnb-sublist" aria-label="Việc còn cần chú ý"><h3>Việc còn cần chú ý tại thời điểm tạo</h3><dl className="cnb-report-metrics">{[['Chưa xác nhận xong',c.open_tasks],['Quá hạn chưa xác nhận',c.overdue_tasks],['Báo xong chờ xác nhận',c.reported_done],['Yêu cầu cần xem',c.requests_to_review],['Cam kết chưa đóng',c.open_commitments]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><div className="cnb-actions"><ui.Button variant="secondary" onClick={()=>onNavigate('work')}>Mở công việc và cam kết</ui.Button><ui.Button variant="secondary" onClick={()=>onNavigate('inbox')}>Mở mục cần duyệt</ui.Button></div>
@@ -24,6 +25,6 @@ export function ReportView({report,onNavigate,onOpenSource,onRefresh}:{report:Sa
   {a.source_refs.length>0&&<details className="cnb-sublist"><summary>Nguồn của công việc và cam kết</summary><div className="cnb-citations">{a.source_refs.map((source,i)=><button key={`${source.source_id}-${i}`} type="button" onClick={()=>onOpenSource?.(source)}>{source.title} · dòng {source.line_start}–{source.line_end}</button>)}</div></details>}
   <details className="cnb-sublist"><summary>Phạm vi và giới hạn dữ liệu</summary>{a.coverage_notes.map(note=><p className="cnb-muted" key={note}>{note}</p>)}</details>
   <details className="cnb-sublist"><summary>Bản văn bản để sao chép</summary><textarea aria-label="Nội dung báo cáo để sao chép" className="cnb-textarea" readOnly rows={8} value={report.body||''} onFocus={e=>e.currentTarget.select()}/></details>
-  <div className="cnb-actions cnb-sublist"><ui.Button variant="secondary" onClick={onRefresh}>Tạo lại với dữ liệu hiện tại</ui.Button><small className="cnb-muted">Báo cáo chưa được gửi ra nhóm hoặc người khác.</small></div>
+  <div className="cnb-actions cnb-sublist">{a.origin!=='digest'?<><ui.Button variant="secondary" onClick={onRefresh}>Tạo lại với dữ liệu hiện tại</ui.Button><small className="cnb-muted">Báo cáo chưa được gửi ra nhóm hoặc người khác.</small></>:<a className="cnb-link-button" href="#/p/cnb_assistant/digests">Mở lịch và lịch sử báo riêng</a>}</div>
  </ui.Card></section>;
 }

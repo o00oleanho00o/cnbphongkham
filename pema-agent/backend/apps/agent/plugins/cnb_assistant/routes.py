@@ -16,6 +16,7 @@ from .assistant_profile import AssistantProfile
 from .chat import OwnerChat
 from .commitments import CommitmentService
 from .connector_auth import ConnectorAdmin
+from .digests import Digests
 from .documents import DocumentService
 from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
@@ -282,14 +283,81 @@ class GroupQuestionBody(Body):
     question: str = Field(min_length=1, max_length=600)
     wait_minutes: int = Field(default=1440, ge=15, le=1440)
     request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
-    result_route: Literal["web","zalo"] = "web"
-    result_identity_id: str | None = Field(default=None,max_length=128)
+    result_route: Literal["web", "zalo"] = "web"
+    result_identity_id: str | None = Field(default=None, max_length=128)
+
+
+class DigestConfig(Body):
+    title: str = Field(min_length=1, max_length=120)
+    project_ids: list[str] = Field(min_length=1, max_length=4)
+    timezone: str = Field(default="Asia/Ho_Chi_Minh", max_length=64)
+    cadence: Literal["daily", "weekly"] = "daily"
+    weekday: int = Field(default=0, ge=0, le=6)
+    local_time: str = Field(default="17:30", max_length=5)
+    report_kind: Literal["snapshot", "daily", "weekly", "monthly"] = "daily"
+    previous: bool = False
+    route: Literal["web", "zalo"] = "web"
+    identity_id: str | None = Field(default=None, max_length=128)
+    quiet_enabled: bool = True
+    quiet_start: str = Field(default="22:00", max_length=5)
+    quiet_end: str = Field(default="07:00", max_length=5)
+    enabled: bool = False
+
+
+class DigestCreate(DigestConfig):
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class DigestUpdate(DigestConfig):
+    revision: int = Field(ge=1)
+
+
+class DigestToggle(Body):
+    revision: int = Field(ge=1)
+    enabled: bool
+
+
+class DigestPreviewRun(Body):
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     publications = Publications(plugin)
     questions = GroupQuestions(plugin)
+    digests = Digests(plugin)
+
+    @router.get("/digests")
+    async def digest_list(request: Request):
+        return await guarded(digests.list(actor(request)))
+
+    @router.post("/digests/preview")
+    async def digest_preview(body: DigestConfig, request: Request):
+        return await guarded(digests.preview(actor(request), body.model_dump()))
+
+    @router.post("/digests", status_code=201)
+    async def digest_create(body: DigestCreate, request: Request):
+        return await guarded(digests.save(actor(request), body.model_dump()))
+
+    @router.put("/digests/{schedule_id}")
+    async def digest_update(schedule_id: str, body: DigestUpdate, request: Request):
+        return await guarded(digests.save(actor(request), body.model_dump(), schedule_id))
+
+    @router.patch("/digests/{schedule_id}/enabled")
+    async def digest_toggle(schedule_id: str, body: DigestToggle, request: Request):
+        return await guarded(digests.toggle(actor(request), schedule_id, body.revision, body.enabled))
+
+    @router.post("/digests/{schedule_id}/preview-run", status_code=201)
+    async def digest_preview_run(schedule_id: str, body: DigestPreviewRun, request: Request):
+        return await guarded(digests.enqueue_preview(actor(request), schedule_id, body.request_key))
+
+    @router.get("/digests/runs")
+    async def digest_history(request: Request, page: int = 0):
+        return await guarded(digests.history(actor(request), page))
+
+    @router.get("/digests/runs/{run_id}")
+    async def digest_read(run_id: str, request: Request):
+        return await guarded(digests.read_run(actor(request), run_id))
 
     @router.get("/group-questions/recipients")
     async def question_recipients(request: Request, conversation_id: str):
@@ -313,7 +381,7 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.post("/group-questions/{question_id}/notification/cancel")
     async def question_notification_cancel(question_id: str, body: ReminderCancel, request: Request):
-        return await guarded(QuestionResults(plugin).cancel(actor(request),question_id,body.revision))
+        return await guarded(QuestionResults(plugin).cancel(actor(request), question_id, body.revision))
 
     @router.get("/publications/targets")
     async def publication_targets(request: Request):

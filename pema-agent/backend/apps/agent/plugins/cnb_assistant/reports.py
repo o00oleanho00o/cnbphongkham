@@ -105,9 +105,15 @@ class ReportService:
         previous=False,
         refresh=False,
         origin_event_id=None,
+        digest_run_id=None,
     ):
         actor.require_owner()
         now = self.clock()
+        if period and period.startswith("scheduled:") and not digest_run_id:
+            raise CnbError(
+                422,
+                "Bản theo lịch được quản lý tại Lịch báo cáo. Tạo báo cáo thủ công với kỳ ngày/tuần/tháng riêng.",
+            )
         async with self.plugin.db.engine.begin() as conn:
             await ProjectBriefs(self.plugin).owner_on(actor, conn)
             if origin_event_id:
@@ -144,6 +150,23 @@ class ReportService:
                 now, project["timezone"], period=period, kind=kind, anchor_date=anchor_date, previous=previous
             )
             params["period"] = window.key
+            params.update(digest=None, retain=None)
+            if digest_run_id:
+                runs = await rows_on(
+                    conn,
+                    """SELECT d.project_refs,d.retain_until FROM agent_rt.cnb_digest_run d
+                  JOIN agent_rt.cnb_digest_schedule s ON (s.tenant_id,s.agent,s.id)=(d.tenant_id,d.agent,d.schedule_id)
+                  WHERE d.tenant_id=:tenant AND d.agent=:agent AND d.id=:run AND s.owner_subject=:owner
+                  AND d.status='generating' AND d.retain_until>:at""",
+                    {**params, "run": digest_run_id, "owner": actor.subject},
+                )
+                if not runs or project_id not in {r["project_id"] for r in runs[0]["project_refs"]}:
+                    raise CnbError(403, "Lần chạy báo cáo không cấp phạm vi dự án này.")
+                params.update(
+                    period="scheduled:" + digest_run_id + ":" + window.key,
+                    digest=digest_run_id,
+                    retain=runs[0]["retain_until"],
+                )
             existing = await rows_on(
                 conn,
                 """SELECT id,status,artifact,generated_at,origin_event_id FROM agent_rt.cnb_report
@@ -285,7 +308,7 @@ class ReportService:
             ]
             artifact = {
                 "version": 1,
-                "origin": "owner_dm" if origin else "web",
+                "origin": "digest" if digest_run_id else "owner_dm" if origin else "web",
                 "label": window.label,
                 "kind": window.kind,
                 "timezone": window.timezone,
@@ -314,13 +337,14 @@ class ReportService:
                 params["id"] = existing[0]["id"]
                 await conn.execute(
                     text("""UPDATE agent_rt.cnb_report SET body=:body,artifact=CAST(:artifact AS jsonb),status='private',
-                  revision=revision+1,generated_at=:at,origin_event_id=:origin WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                  revision=revision+1,generated_at=:at,origin_event_id=:origin,digest_run_id=:digest,retain_until=:retain
+                  WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
                     params,
                 )
             else:
                 await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_report(tenant_id,agent,id,project_id,period,body,artifact,generated_at,origin_event_id)
-                  VALUES(:tenant,:agent,:id,:project,:period,:body,CAST(:artifact AS jsonb),:at,:origin)"""),
+                    text("""INSERT INTO agent_rt.cnb_report(tenant_id,agent,id,project_id,period,body,artifact,generated_at,origin_event_id,digest_run_id,retain_until)
+                  VALUES(:tenant,:agent,:id,:project,:period,:body,CAST(:artifact AS jsonb),:at,:origin,:digest,:retain)"""),
                     params,
                 )
             await self.plugin._audit(conn, actor, "report.generated", "report", params["id"])
@@ -331,10 +355,11 @@ class ReportService:
             await ProjectBriefs(self.plugin).owner_on(actor, conn)
             rows = await rows_on(
                 conn,
-                """SELECT id,period,status,revision,generated_at,artifact->>'label' label,
+                """SELECT id,period,status,revision,generated_at,digest_run_id,artifact->>'label' label,
               artifact->>'kind' kind,artifact->>'timezone' timezone FROM agent_rt.cnb_report
-              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project ORDER BY generated_at DESC,id LIMIT 51 OFFSET :offset""",
-                {**self.scope, "project": project_id, "offset": max(0, page) * 50},
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND (retain_until IS NULL OR retain_until>:at)
+              ORDER BY generated_at DESC,id LIMIT 51 OFFSET :offset""",
+                {**self.scope, "project": project_id, "offset": max(0, page) * 50, "at": self.clock()},
             )
         return {"reports": rows[:50], "has_more": len(rows) > 50, "page": max(0, page)}
 
@@ -345,16 +370,24 @@ class ReportService:
                 conn,
                 """SELECT r.id,r.period,r.body,r.artifact,r.status,r.revision,r.generated_at FROM agent_rt.cnb_report r
               JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
-              WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.id=:id AND r.status='private' AND p.status='active'""",
-                {**self.scope, "project": project_id, "id": report_id},
+              WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.id=:id AND r.status='private' AND p.status='active'
+              AND (r.retain_until IS NULL OR r.retain_until>:at)""",
+                {**self.scope, "project": project_id, "id": report_id, "at": self.clock()},
             )
         if not rows:
             raise CnbError(
                 404, "Báo cáo không còn hợp lệ hoặc ngoài phạm vi này. Tạo lại từ dữ liệu hiện tại."
             )
+        async with self.plugin.db.engine.connect() as conn:
+            await self._verify_digest_sources(conn, rows[0]["artifact"])
         if revision is not None and rows[0]["revision"] != revision:
             raise CnbError(409, "Báo cáo đã có phiên bản khác. Mở danh sách Báo cáo để đọc bản mới.")
-        return {**rows[0], "delivery": "not_requested"}
+        return {
+            **rows[0],
+            "delivery": "see_digest_run"
+            if rows[0]["artifact"].get("origin") == "digest"
+            else "not_requested",
+        }
 
     async def verify_refs(self, actor, refs, *, conn=None, lock=False):
         if conn is None:
@@ -373,11 +406,39 @@ class ReportService:
             return
         rows = await rows_on(
             conn,
-            """SELECT r.project_id,r.id,r.revision FROM agent_rt.cnb_report r JOIN agent_rt.cnb_project p
+            """SELECT r.project_id,r.id,r.revision,r.artifact FROM agent_rt.cnb_report r JOIN agent_rt.cnb_project p
           ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id) WHERE r.tenant_id=:tenant AND r.agent=:agent
-          AND r.id=ANY(CAST(:ids AS text[])) AND r.status='private' AND p.status='active' ORDER BY r.project_id,r.id"""
+          AND r.id=ANY(CAST(:ids AS text[])) AND r.status='private' AND p.status='active'
+          AND (r.retain_until IS NULL OR r.retain_until>:at) ORDER BY r.project_id,r.id"""
             + (" FOR SHARE OF p,r" if lock else ""),
-            {**self.scope, "ids": [key[1] for key in expected]},
+            {**self.scope, "ids": [key[1] for key in expected], "at": self.clock()},
         )
         if {(r["project_id"], r["id"]): r["revision"] for r in rows} != expected:
             raise CnbError(409, "Báo cáo đã đổi hoặc dữ liệu gốc bị xóa. Hãy tạo lại trước khi trả lời.")
+        for row in rows:
+            await self._verify_digest_sources(conn, row["artifact"])
+
+    async def _verify_digest_sources(self, conn, artifact):
+        if not artifact or artifact.get("origin") != "digest":
+            return
+        expected = {(ref["source_id"], ref["source_hash"]) for ref in artifact.get("source_refs", [])}
+        if not expected:
+            return
+        # Report/project locks serialize source invalidation before send. Taking source
+        # locks here would invert the source-delete -> project lock order.
+        found = await rows_on(
+            conn,
+            """SELECT s.id,s.content_hash FROM agent_rt.cnb_source s
+          JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id)
+          WHERE s.tenant_id=:tenant AND s.agent=:agent AND s.project_id=:project
+          AND s.id=ANY(CAST(:ids AS text[])) AND p.status='active'
+          AND s.created_at+make_interval(days=>p.retention_days)>:at""",
+            {
+                **self.scope,
+                "project": artifact["project_id"],
+                "ids": [ref[0] for ref in expected],
+                "at": self.clock(),
+            },
+        )
+        if {(row["id"], row["content_hash"]) for row in found} != expected:
+            raise CnbError(409, "Nguồn báo cáo đã đổi hoặc hết thời hạn lưu.")

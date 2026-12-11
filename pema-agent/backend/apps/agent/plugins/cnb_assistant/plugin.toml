@@ -60,3 +60,8 @@ type = "boolean"
 title = "Bounded reviewed group questions"
 description = "One explicitly reviewed question to a verified UID in an allowed group, one correlated reply and a private Web result. The global cases switch remains required."
 default = false
+[user_config.digests_enabled]
+type = "boolean"
+title = "Opt-in private recurring reports"
+description = "Owner-created daily/weekly schedules. Canonical private reports, bounded recovery and verified owner-only optional Zalo delivery. Every schedule starts only after explicit owner enablement."
+default = false
