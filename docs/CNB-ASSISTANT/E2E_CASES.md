@@ -118,3 +118,9 @@ Tên rút gọn nằm trong `tests/question_result_cases.py`. Connector/model b�
 - D10: browser1920×1080 tạo/preview/lưu/bật/test/read/source/work/edit/reload/history, 4breakpoints phụ khôngoverflow.
 
 Tự động: digest_calendar tests và20PostgreSQLcases trong digest_cases.py qua Integration. Ngoài Zalo/model dùng fake; kết quả browser/protocol và fullsuite thực tế ghi trong TEST_REPORT, không coi đây là nghiệm thu gửi Zalo thật.
+
+## H01–H06 — Hội thoại khởi đầu trong nhóm
+
+Trong nhóm đã bật trả lời, thử @trợlý: “Xin chào”, “bạn là ai vậy?”, “bạn tên là gì nhỉ?”, “bạn làm được gì?”, “bạn có thể giúp tôi như thế nào?”. Chào/giới thiệu/hướng dẫn chỉ dùng publicpersona và capabilityflags phía server; không cần thêm tri thức. Hướng dẫn chỉ rõ ghi lịch khác lời nhắc đúng giờ, chat riêng phải bật, gửi nhóm phải duyệt đúng đích/nội dung. Thông tin dự án và câu hỏi ghép vẫn đi đường trả lời được phép chia sẻ; không lấy privateprofile/history làm câu trả lời công khai.
+
+Cases: H01dấu/mention/đuôilịch sự, H02greeting/help/identitytách nhau, H03businessquestionkhôngbịnuốt, H04privatefields vàprofileflaggiả khôngleak/authorize, H05queue→GROUProute/dedupe/no model/no task, H06revokesaupreparechặn provider. Tests:5pure trong test_public_help.py +3PostgresIntegrationcases, cùng regressions35group/cases. Browserprofilecopy/persistence1920×1080/390×844 và signedprotocolfakeprovider được ghi riêng trong TEST_REPORT; không gọi mock thành liveZalo.

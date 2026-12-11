@@ -105,3 +105,9 @@ Mở menu **Lịch báo cáo**, hoặc **Báo cáo → Đặt lịch báo cáo r
 Muốn nhận Zalo: trước tiên xác minh UID chủ và bật chat riêng tại Thiết lập trợ lý; sau đó chọn tài khoản/UID ở lịch. Quyền phải bao phủ lần chạy kế tiếp cộng15phút. Quiet hours theo múi giờ lịch, không chấp nhận giờ gửi nằm trong khung yên lặng. Không tự gửi nhóm hoặc người khác. Khi quyền/phạm vi đổi, xem lý do, sửa/xem trước/bật lại; không dùng grant mới để hồi tin cũ. Unknown cần kiểm tra chat, không bấm gửi lại mù.
 
 Rollout theo runner compose chuẩn chỉ thêm0019_private_digests.sql, giữ namedvolumes/secrets/phiên; không chạy lại SQL cũ hoặc hạ schema. Featureflag digests_enabled mặc địnhfalse ở plugin; profileCNB bậtworker nhưng không có lịch enabled cho đến khi chủ tạo/bật. Heartbeat/error hiện trên màn lịch. Sau outage bỏ các kỳ cũ, xét một kỳ gần nhất trong15phút. Backup/restore/retention toàn bộ và research opt-in vẫn là gate riêng chưa hoàn tất.
+
+## H01–H06 — Hội thoại khởi đầu trong nhóm
+
+Trong nhóm đã bật trả lời, thử @trợlý: “Xin chào”, “bạn là ai vậy?”, “bạn tên là gì nhỉ?”, “bạn làm được gì?”, “bạn có thể giúp tôi như thế nào?”. Chào/giới thiệu/hướng dẫn chỉ dùng publicpersona và capabilityflags phía server; không cần thêm tri thức. Hướng dẫn chỉ rõ ghi lịch khác lời nhắc đúng giờ, chat riêng phải bật, gửi nhóm phải duyệt đúng đích/nội dung. Thông tin dự án và câu hỏi ghép vẫn đi đường trả lời được phép chia sẻ; không lấy privateprofile/history làm câu trả lời công khai.
+
+Cases: H01dấu/mention/đuôilịch sự, H02greeting/help/identitytách nhau, H03businessquestionkhôngbịnuốt, H04privatefields vàprofileflaggiả khôngleak/authorize, H05queue→GROUProute/dedupe/no model/no task, H06revokesaupreparechặn provider. Tests:5pure trong test_public_help.py +3PostgresIntegrationcases, cùng regressions35group/cases. Browserprofilecopy/persistence1920×1080/390×844 và signedprotocolfakeprovider được ghi riêng trong TEST_REPORT; không gọi mock thành liveZalo.

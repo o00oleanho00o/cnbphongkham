@@ -771,6 +771,92 @@ class Integration(
         self.assertNotIn("PRIVATE", answer)
         self.assertNotIn("chưa có thông tin", answer)
 
+    async def test_group_greeting_goes_through_durable_scoped_reply_without_model(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        await self.group_policy()
+        await self.plugin.accept(
+            InboundMessage(
+                "zalo-test",
+                "synthetic-group",
+                "synthetic-user",
+                "hello-onboarding",
+                "@Synthetic Xin chào!",
+                {"thread_type": "group"},
+            )
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        self.assertIn("Chào bạn", sender.await_args.args[0]["text"])
+        self.assertEqual(sender.await_args.args[0]["thread_id"], "synthetic-group")
+        await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender)
+        sender.assert_awaited_once()
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+
+    async def test_group_capability_help_is_public_and_does_not_execute_tasks(self):
+        from cnb_assistant.assistant_profile import DEFAULTS, AssistantProfile
+        from cnb_assistant.group_replies import GroupReplies
+
+        await AssistantProfile(self.plugin).save(
+            self.owner,
+            {
+                **DEFAULTS,
+                "assistant_name": "SYNTHETIC Public Helper",
+                "private_context": "PRIVATE OWNER CONTEXT",
+            },
+        )
+        await self.group_policy()
+        self.plugin.ctx.config.update(
+            reminders_enabled=True, publications_enabled=True, group_questions_enabled=False
+        )
+        await self.plugin.accept(
+            InboundMessage(
+                "zalo-test",
+                "synthetic-group",
+                "synthetic-user",
+                "help-onboarding",
+                "@Synthetic bạn làm được gì?",
+                {"thread_type": "group"},
+            )
+        )
+        sender = AsyncMock(return_value={"status": "provider_sent"})
+        self.assertEqual(
+            (await GroupReplies(self.plugin).tick(model=ScriptedModel([]), send=sender))["status"],
+            "provider_sent",
+        )
+        answer = sender.await_args.args[0]["text"]
+        self.assertIn("SYNTHETIC Public Helper", answer)
+        self.assertIn("Gửi lên nhóm", answer)
+        self.assertIn("Lịch & nhắc hẹn", answer)
+        self.assertNotIn("Hỏi & theo dõi", answer)
+        self.assertNotIn("PRIVATE", answer)
+        self.assertEqual(await self.plugin.tasks(self.owner), [])
+
+    async def test_group_onboarding_help_never_sends_after_group_permission_revoked(self):
+        from cnb_assistant.group_replies import GroupReplies
+
+        mapping = await self.group_policy()
+        await self.plugin.accept(
+            InboundMessage(
+                "zalo-test",
+                "synthetic-group",
+                "synthetic-user",
+                "revoked-help",
+                "@Synthetic bạn là ai vậy?",
+                {"thread_type": "group"},
+            )
+        )
+        worker = GroupReplies(self.plugin)
+        prepared = await worker.prepare_one(model=ScriptedModel([]))
+        self.assertEqual(prepared["status"], "prepared")
+        await self.group_policy("off", revision=mapping["revision"])
+        sender = AsyncMock()
+        self.assertEqual((await worker.deliver(prepared["event_id"], send=sender))["status"], "canceled")
+        sender.assert_not_awaited()
+
     async def test_response_enable_is_blocked(self):
         with self.assertRaises(CnbError) as failed:
             await self.plugin.create_conversation(
