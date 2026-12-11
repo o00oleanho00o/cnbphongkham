@@ -19,13 +19,23 @@ Invoke-RestMethod http://localhost:8091/health
 docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml stop
 ```
 
-Chỉ mock/synthetic ingress được kiểm chứng. Standalone connector owner auth/JWKS và Channels/Identity Web đã có; profile connector live chưa chạy và QR/live UAT chưa hoàn tất. Connector có `STRICT_ADMISSION=true` cho deployment riêng. `respond=true` bị từ chối; durable receiver ghi allowed events trước ACK.
+Connector riêng có `STRICT_ADMISSION=true`. Web có menu **Tài khoản Zalo** độc lập với project; không dùng trang Connectors để đăng nhập nick. Luồng API tạo tài khoản, QR, tạm dừng/kết nối lại được kiểm thử synthetic; QR/quét điện thoại thật vẫn cần operator UAT. `respond=true` bị từ chối; durable receiver ghi allowed events trước ACK.
 
 Trong CNB, tạo project có retention policy rồi chọn Channels. Map bằng đúng account ID và thread ID; kênh thực tế là `zalo-<account-id>`. Mapping mới luôn giữ listen tắt. Owner duyệt listen trên mapping, sau đó dùng “Đồng bộ listen đã duyệt” ở tài khoản để gửi allowlist do server tính sang connector. Pause chặn tiếp nhận CNB ngay; cần đồng bộ lại để dừng capture tại connector. Project archived hoặc thiếu retention sẽ không được capture/derive work.
 
 People & Identity cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Owner identity yêu cầu checkbox xác nhận riêng; record không tạo tài khoản đăng nhập hoặc tự cấp outbound. Reports lưu riêng theo project/kỳ, tự vô hiệu hóa khi task/request/nguồn thay đổi và “Tạo lại” tăng revision. Background scheduler, publication và sending chưa triển khai.
 
-Khi operator đã hoàn tất security review và có Zalo test account, connector profile dùng `--profile connector`. Tạo account và QR chỉ qua CNB Web owner; không mở port Zalo ra host. Việc bật profile là hành động vận hành riêng, chưa được chạy trong các test hiện tại. Bật profile cần `CNB_ZALO_SECRET` và sau khi account được tạo cần đặt `CNB_CONNECTOR_KEY` bằng key issued by the agent connector page; nếu để trống, connector sẽ không đăng ký kênh và không thu dữ liệu.
+Để bật dịch vụ Zalo sau khi assistant chạy:
+
+```powershell
+pema-agent/infra/cnb-assistant/enable-zalo.ps1
+```
+
+Helper cấu hình connector registry bằng runtime role và khóa mã hóa CNB hiện có, giữ nguyên key khi chạy lại, rồi build/start profile `connector`. Không tạo Web user, không in key và không tự đăng nhập. Nếu connector đã bị thu hồi/tắt hoặc key khác với registry, helper dừng để operator xử lý ở Connectors; không reset. Giữ backup `.env` và volume `cnb-home`/`cnb-zalo`: mất `CNB_ZALO_SECRET` sẽ không giải mã được phiên đã lưu. Không publish port Zalo hay DB.
+
+Trên Web, bấm **Tài khoản Zalo** ở menu trái → điền tên → xác nhận thông báo tài khoản cá nhân → **Thêm tài khoản Zalo** → **Đăng nhập bằng QR**. Mở Zalo điện thoại để quét và xác nhận. Web tự theo dõi tối đa 3 phút, hiện lỗi/hết hạn và cho tạo lại QR. Khi Zalo đã xác nhận, Web kiểm tra phiên đã lưu và tài khoản thực sự chạy trước khi báo kết nối thành công. **Tạm dừng** giữ phiên, **Kết nối lại** bật lại tài khoản; nếu phiên bị Zalo hủy, dùng **Đăng nhập lại bằng QR**.
+
+Đăng nhập không bật listen. Trong CNB Assistant → chọn project → Channels, tạo mapping bằng mã kết nối `zalo-<account-id>` hiển thị dưới tài khoản, chỉ nhập phần `<account-id>` vào ô Account ID. Duyệt nhóm/DM rồi **Đồng bộ hội thoại đã duyệt**. DM/nhóm khác bị chặn trước lưu nội dung; auto reply/reaction/friend acceptance mặc định tắt cho tài khoản CNB. Không khôi phục lịch sử cũ; không tự mời vào nhóm. Mỗi lần đổi mapping cần đồng bộ lại.
 
 Test integration (database tạm tự tạo/xóa, chỉ trong instance CNB):
 

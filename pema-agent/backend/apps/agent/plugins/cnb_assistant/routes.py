@@ -169,6 +169,10 @@ class ConnectorAccountBody(Body):
     label: str = Field(min_length=1, max_length=100)
 
 
+class ConnectorAccountChange(Body):
+    enabled: bool
+
+
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     memory = MemoryService(plugin)
@@ -457,6 +461,14 @@ def routes(plugin: CnbPlugin) -> APIRouter:
                 "/accounts/" + account_id,
                 policy,
             )
+        )
+
+    @router.patch("/connector/accounts/{account_id}")
+    async def connector_account_change(account_id: str, body: ConnectorAccountChange, request: Request):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "account_id không hợp lệ.")
+        return await guarded(
+            connector_admin.call(actor(request), "PATCH", "/accounts/" + account_id, body.model_dump())
         )
 
     @router.get("/connector/bridge")

@@ -21,3 +21,11 @@ Không push/merge, không tác động production hoặc dùng dữ liệu khác
 ## Checkpoint 11/12/2026 — commitments và LAN
 Commitments/work review: full PostgreSQL integration suite 53/53 PASS (31.283s); Docker image, TypeScript và Vite build exit 0. Migration runner chỉ apply 0006_commitment_review.sql. Main assistant recreated; LAN health http://192.168.100.188:8091/health trả 200/status ok. Browser UAT commitments còn pending. LAN binding cấu hình qua CNB_BIND_HOST; local .env đặt 0.0.0.0, không commit secret. Tạo Windows Firewall rule LocalSubnet TCP 8091 bị Access denied; cần Administrator nếu máy khác bị chặn. Không live Zalo/outbound/production. User đã cho phép push feat/cnb-assistant; không merge.
 
+## Latest handoff — 11/12/2026 21:00 (Asia/Ho_Chi_Minh)
+
+Zalo login slice đã được triển khai vào main local :8091, LAN URL `/ui/web/#/p/cnb_assistant/zalo`. Left menu Tài khoản Zalo không cần project. Service `cnb-assistant-zalo-1` healthy, no published port, registry provisioned qua `enable-zalo.ps1` (giữ key/secrets). Web thực tế đang có một tài khoản running/has_credentials, 0 group/DM allowlist; không thay đổi tài khoản này hoặc chạy QR/revoke/delete tự động. Không đọc dữ liệu khách thật, không outbound. User vẫn tự chọn mappings trước listen; không tự grant từ login.
+
+Latest full suite **57/57 PASS, 34.987s**, strict connector **5/5 PASS**, Ruff F/I, TypeScript/Vite/full build pass. Disposable browser test dùng connector API/verifier thật và synthetic bridge, xác minh tạo nick/QR states/auto success/pause/resume/reload + 5 viewport overflow checks; fixture :8092 đã teardown cả volumes/network. Main bundled bridge đã smoke running=true/error=None trước tài khoản live xuất hiện. Không ghi danh tính/QR thật vào docs. Live reconnect/real groups/history/roster/send chưa nghiệm thu.
+
+Atomic task này không có migration. Next: commitments browser UAT còn pending, rồi case engine integration và scheduler/private digest theo kế hoạch gốc. Không dùng trạng thái account connected làm bằng chứng live message ingest/delivery. Lease owner `zalo-integration-2010`; xem JSON hiện hành trước nhận lock. Các checkpoint trên là lịch sử, phần này là trạng thái mới nhất. Tài liệu vận hành: `pema-agent/infra/cnb-assistant/README.md`.
+

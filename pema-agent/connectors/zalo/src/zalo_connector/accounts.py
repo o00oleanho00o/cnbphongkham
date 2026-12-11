@@ -71,7 +71,9 @@ class AccountStore:
         # Tài khoản bot mặc định ĐÓNG danh sách cho phép: ai có link cũng nhắn được bot, mở sẵn là mời người
         # lạ đốt token và thử prompt injection. Nick cá nhân thì phải là bạn bè mới nhắn được.
         allowlist = (
-            Allowlist(mode=AllowlistMode.LIST) if body.channel is ChannelKind.ZALO_BOT else Allowlist()
+            Allowlist(mode=AllowlistMode.LIST)
+            if self._strict_admission or body.channel is ChannelKind.ZALO_BOT
+            else Allowlist()
         )
         # The groups are closed the same way: a bot added to a group does not start answering its members.
         group_allowlist = GroupAllowlist(mode=allowlist.mode)
@@ -82,6 +84,8 @@ class AccountStore:
             allowlist=allowlist,
             group_allowlist=group_allowlist,
             strict_admission=self._strict_admission,
+            respond_to_groups=not self._strict_admission,
+            typing_indicator_enabled=not self._strict_admission,
         )
         await self._save(account)
         return account

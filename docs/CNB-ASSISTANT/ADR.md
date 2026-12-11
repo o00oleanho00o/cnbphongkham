@@ -21,3 +21,9 @@ Thực hiện tuần tự vì toolset không có subagent API. Không giả lậ
 ## ADR-004 — Connector admin độc lập
 
 CNB plugin giữ Ed25519 private key được mã hóa trong plugin storage, công khai JWKS ở `/v1/hooks/cnb_assistant/jwks`. Owner bearer session được kiểm tra trước khi BFF gọi các route Zalo admin cố định bằng JWT 60 giây (iss cnb-assistant, aud cnb-zalo-admin). Không trả JWT/service key ra trình duyệt, không dùng Clinic issuer. Connector ở network CNB, không publish port và chỉ chạy khi operator bật compose profile `connector`; STRICT_ADMISSION buộc allowlist nội dung trước mọi contact/outbox side effect. Live response vẫn khóa. QR routes chuyển tới API `/login` và `/login/status` hiện hữu, không dựng mã QR giả.
+
+## ADR-005 — Hoàn tất onboarding Zalo độc lập project
+
+Menu `Tài khoản Zalo` mở trực tiếp `#/p/cnb_assistant/zalo`, không yêu cầu tạo project. Tái sử dụng account store, QR bridge, callback credential sealing và JWKS verifier hiện có. UI đặt tên tài khoản và sinh ID bằng `crypto.getRandomValues` để dùng được cả HTTP LAN; không dựa vào `crypto.randomUUID` vốn cần secure context. Poll QR tối đa 3 phút; trạng thái QR success chỉ là trung gian, phải có `has_credentials && running` mới báo tài khoản kết nối. Pause/resume giữ phiên. BFF chỉ cho đổi enabled, không nhận allowlist/host/key từ browser; upstream 401/403 trả 503 đã redacted để không làm mất Web session.
+
+Helper `enable-zalo.ps1` là thao tác local operator: provision registry mã hóa của plugin connectors bằng CNB runtime role và CNB home, giữ key hiện có và không impersonate Web user. Không đổi key khi connector revoked/disabled/mismatch, không tạo tài khoản Zalo hoặc QR tự động. AccountStore chỉ ở chế độ strict khởi tạo response allowlists rỗng, group response/typing tắt; legacy defaults giữ nguyên. Profile connector được operator yêu cầu hoàn thiện và đã bật trên local; listen vẫn cần mapping/retention và đồng bộ owner duyệt.

@@ -26,9 +26,10 @@ KEY_ID = "cnb-owner-admin-v1"
 
 
 class ConnectorAdmin:
-    def __init__(self, ctx: PluginContext) -> None:
+    def __init__(self, ctx: PluginContext, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.ctx = ctx
         self.lock = asyncio.Lock()
+        self.transport = transport
 
     async def key(self) -> Ed25519PrivateKey:
         async with self.lock:
@@ -95,7 +96,9 @@ class ConnectorAdmin:
             )
         token = await self.token(actor)
         try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
+            async with httpx.AsyncClient(
+                timeout=15, trust_env=False, follow_redirects=False, transport=self.transport
+            ) as client:
                 response = await client.request(
                     method,
                     "http://zalo:8089/v1/plugins/zalo" + path,
@@ -105,9 +108,20 @@ class ConnectorAdmin:
         except httpx.HTTPError as err:
             raise CnbError(503, "Zalo connector chưa sẵn sàng; không thực hiện được thao tác.") from err
         if response.status_code >= 300:
+            # Connector errors must not turn an upstream JWT expiry into a Web logout.
+            code = response.status_code
+            detail = {
+                401: "Xác thực dịch vụ Zalo thất bại. Kiểm tra cấu hình JWKS/issuer của connector.",
+                403: "Dịch vụ Zalo từ chối quyền quản trị. Kiểm tra cấu hình connector.",
+                404: "Không tìm thấy tài khoản Zalo. Hãy tải lại danh sách.",
+                409: "Tài khoản đã tồn tại hoặc cầu nối đang khởi động. Kiểm tra kết nối rồi thử lại.",
+                422: "Thông tin tài khoản Zalo không hợp lệ.",
+                502: "Không tạo được QR từ Zalo. Kiểm tra kết nối Internet rồi thử lại.",
+                503: "Cầu nối Zalo chưa sẵn sàng. Kiểm tra kết nối rồi thử lại.",
+            }.get(code, "Dịch vụ Zalo tạm thời không sẵn sàng. Hãy thử lại.")
             raise CnbError(
-                response.status_code,
-                "Zalo connector từ chối thao tác. Kiểm tra trạng thái hoặc đăng nhập lại.",
+                503 if code in (401, 403) or code >= 500 else code,
+                detail,
             )
         return response.json() if response.content else {"ok": True}
 
