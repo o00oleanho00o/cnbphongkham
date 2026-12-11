@@ -47,3 +47,18 @@ Connector opt-in strict admission added: `STRICT_ADMISSION=true` forces explicit
 Standalone auth adapter + full CNB suite: **25/25 PASS**, 11.173s. The extra test verifies an Ed25519 CNB owner token with the actual independent Zalo connector verifier using a synthetic JWKS transport. Customer/group owner token issuance is denied, JWT lifetime is 60 seconds, and public JWKS contains no private key. `--profile connector config --quiet` succeeds. The connector profile has not been started, and no QR/live account action was performed.
 
 After adding connector BFF routes and profile config, CNB image rebuild/migration smoke completed successfully. Assistant is healthy and `/health` returns `{"status":"ok"}`. No Clinic container was changed.
+
+## Intake checkpoint
+
+Clear-request intake and completion-claim tests passed with the prior suite: **27/27 PASS**, 13.394s before migration 0003, then 27/27 PASS, 12.471s after adding exact duplicate evidence. Intake is deterministic marker parsing, not an LLM extraction claim. Owner-run bounded batch only; background scheduling/failure recovery is still pending. Added tests for distinct repeated events, retention-policy admission and revision-checked internal request decisions; results pending collection.
+
+Latest full CNB integration suite: **32/32 PASS**, 14.141s. It includes exact repeated-request evidence without duplicate work, retention admission, revision-checked request decisions, scoped owner chat tool allowlists and customer denial. UI Action Inbox and AI Chat build verification remains pending after the latest source additions.
+
+Latest UI build after Action Inbox/AI Chat sources: Docker `agent.Dockerfile` completed successfully; CNB plugin noEmit/Vite output was produced (`client.js` 16.27 kB, `ui.css` 4.08 kB) and existing plugin/UI builds passed. CNB was recreated and migration service exited 0. No responsive browser run was repeated after the new tabs.
+
+## Private report checkpoint — 11/12/2026
+
+- Full CNB command above: **36/36 PASS, 17.638s**, with migrations 0001–0004 loaded from sorted SQL files in a disposable CNB database. Four new scenarios: concurrent same-period generation dedupes; different project/customer cannot read; task change invalidates and regenerates revision; source deletion physically clears snapshot body; newly added work and project archive invalidate.
+- Shared Docker build + compose migrate/start exit 0; CNB TypeScript/Vite outputs `client.js` 19.13 kB, `ui.css` 4.26 kB. Existing plugin UI builds pass. `/health` returns `{"status":"ok"}`. Browser Reports/responsive verification NOT RUN yet.
+- Ruff F/I + formatter via temporary `ghcr.io/astral-sh/uv:python3.12-bookworm-slim` container: 1 import issue fixed, 0 remaining; 3 files formatted. Initial attempt inside runtime image failed (`uv: not found`); no host dependency installed. Incorrect smoke URL `/v1/auth/status` returned 404; it is not an authentication test or application failure.
+- No live model, QR, Zalo, publication or external delivery was exercised. ScriptedModel coverage proves tool registration/scoping, not provider answer quality. Source/fact/task history tests are real PostgreSQL integration; connector transports remain mocked.

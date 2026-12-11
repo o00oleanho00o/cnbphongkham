@@ -5,8 +5,11 @@ import {ContextPage} from "./context";
 import {MemoryPage} from "./memory-page";
 import {WorkPage} from "./work-page";
 import {PeoplePage} from "./people-page";
+import {ChatPage} from "./chat-page";
+import {InboxPage} from "./inbox-page";
+import {ReportsPage} from "./reports-page";
 
-const tabs = [{id:"day",label:"My Day"},{id:"context",label:"Context Studio"},{id:"memory",label:"Memory Explorer"},{id:"work",label:"Công việc"},{id:"people",label:"People & Identity"}] as const;
+const tabs = [{id:"day",label:"My Day"},{id:"inbox",label:"Action Inbox"},{id:"chat",label:"AI Chat"},{id:"context",label:"Context Studio"},{id:"memory",label:"Memory Explorer"},{id:"work",label:"Công việc"},{id:"reports",label:"Reports"},{id:"people",label:"People & Identity"}] as const;
 
 export function CnbPage() {
   const [projects,setProjects]=useState<Project[]>([]);
@@ -44,7 +47,10 @@ export function CnbPage() {
     {tab==="people"&&<PeoplePage/>}
     {tab!=="day"&&tab!=="people"&&!active&&<ui.Notice>Chọn project ở phía trên để tiếp tục.</ui.Notice>}
     {active&&tab==="context"&&<ContextPage key={active.id} project={active} onChanged={load}/>}
+    {active&&tab==="inbox"&&<InboxPage key={active.id} project={active} onChanged={load}/>}
+    {active&&tab==="chat"&&<ChatPage key={active.id} project={active}/>}
     {active&&tab==="memory"&&<MemoryPage key={active.id} project={active} onChanged={load}/>}
     {active&&tab==="work"&&<WorkPage key={active.id} project={active} onChanged={load}/>}
+    {active&&tab==="reports"&&<ReportsPage key={active.id} project={active}/>}
   </div>;
 }

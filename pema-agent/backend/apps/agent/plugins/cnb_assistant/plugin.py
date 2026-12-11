@@ -5,6 +5,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import text
 
@@ -112,6 +113,10 @@ class CnbPlugin:
         title = str(values.get("title", "")).strip()
         if not title or len(title) > 200:
             raise CnbError(422, "Tên project phải có từ 1 đến 200 ký tự.")
+        try:
+            ZoneInfo(str(values.get("timezone", "Asia/Ho_Chi_Minh")))
+        except (ZoneInfoNotFoundError, ValueError) as err:
+            raise CnbError(422, "Timezone không hợp lệ.") from err
         project_id = uuid.uuid4().hex
         retention = values.get("retention_days")
         if retention is not None and (not isinstance(retention, int) or not 1 <= retention <= 3650):
@@ -338,6 +343,14 @@ class CnbPlugin:
             raise CnbError(422, "Cần project_id, channel và thread_id.")
         if values.get("respond", False):
             raise CnbError(403, "CNB chưa bật outbound response; chỉ owner có thể duyệt sau security gate.")
+        if values.get("listen"):
+            policy = await self._all(
+                """SELECT retention_days FROM agent_rt.cnb_project
+              WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='active' """,
+                {"id": project_id},
+            )
+            if not policy or policy[0]["retention_days"] is None:
+                raise CnbError(422, "Cần project active và retention policy trước khi lắng nghe.")
         conversation_id = uuid.uuid4().hex
         async with self.db.engine.begin() as conn:
             try:
@@ -363,13 +376,31 @@ class CnbPlugin:
             await self._audit(conn, actor, "conversation.created", "conversation", conversation_id)
         return {"id": conversation_id, "listen": bool(values.get("listen", False)), "respond": False}
 
-    async def inbox(self, actor: ActorContext, state: str = "open") -> list[dict[str, Any]]:
+    async def inbox(
+        self, actor: ActorContext, state: str = "open", project_id: str | None = None
+    ) -> list[dict[str, Any]]:
         actor.require_owner()
         return await self._all(
             """SELECT id,project_id,reason,entity_type,entity_id,state,resolution,revision,created_at
-          FROM agent_rt.cnb_inbox WHERE tenant_id=:tenant AND agent=:agent AND state=:state ORDER BY created_at DESC""",
-            {"state": state},
+          FROM agent_rt.cnb_inbox WHERE tenant_id=:tenant AND agent=:agent AND state=:state
+          AND (CAST(:project AS text) IS NULL OR project_id=CAST(:project AS text)) ORDER BY created_at DESC LIMIT 100""",
+            {"state": state, "project": project_id},
         )
+
+    async def resolve_inbox(
+        self, actor: ActorContext, project_id: str, item_id: str, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        actor.require_owner()
+        async with self.db.engine.begin() as conn:
+            result = await conn.execute(
+                text("""UPDATE agent_rt.cnb_inbox SET state=:state,resolution=:reason,revision=revision+1
+              WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND id=:id AND revision=:revision"""),
+                {"tenant": self.tenant, "agent": self.agent, "project": project_id, "id": item_id, **values},
+            )
+            if result.rowcount != 1:
+                raise CnbError(409, "Inbox đã thay đổi hoặc không còn trong scope này.")
+            await self._audit(conn, actor, "inbox.resolved", "inbox", item_id)
+        return {"id": item_id, "state": values["state"], "revision": values["revision"] + 1}
 
     async def tasks(
         self, actor: ActorContext, state: str = "", project_id: str | None = None

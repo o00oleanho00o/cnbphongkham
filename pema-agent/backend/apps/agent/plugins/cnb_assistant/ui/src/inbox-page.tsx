@@ -1,0 +1,17 @@
+import {useCallback,useEffect,useState} from "react";
+import {api,ui} from "./sdk";
+import {BASE,messageOf,type Project} from "./types";
+interface RequestItem {id:string;title:string;state:string;revision:number;event_id:string}
+interface InboxItem {id:string;reason:string;entity_type:string;entity_id:string;revision:number}
+export function InboxPage({project,onChanged}:{project:Project;onChanged:()=>void}) {
+  const [requests,setRequests]=useState<RequestItem[]>([]);const [items,setItems]=useState<InboxItem[]>([]);const [reason,setReason]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState("");
+  const load=useCallback(async()=>{try{const [r,i]=await Promise.all([api.get<{requests:RequestItem[]}>(`${BASE}/projects/${project.id}/requests`),api.get<{items:InboxItem[]}>(`${BASE}/inbox?project_id=${project.id}`)]);setRequests(r.requests);setItems(i.items);}catch(err){setError(messageOf(err));}},[project.id]);
+  useEffect(()=>{void load();},[load]);
+  const process=async()=>{setBusy("process");setError("");try{await api.post(`${BASE}/ingress/process?project_id=${project.id}`);await load();onChanged();}catch(err){setError(messageOf(err));}finally{setBusy("");}};
+  const decide=async(r:RequestItem,state:string)=>{setBusy(r.id);setError("");try{await api.patch(`${BASE}/projects/${project.id}/requests/${r.id}`,{revision:r.revision,state,reason});await load();onChanged();}catch(err){setError(messageOf(err));}finally{setBusy("");}};
+  const dismiss=async(i:InboxItem)=>{setBusy(i.id);try{await api.patch(`${BASE}/projects/${project.id}/inbox/${i.id}`,{revision:i.revision,state:"dismissed",reason});await load();onChanged();}catch(err){setError(messageOf(err));}finally{setBusy("");}};
+  return <div className="space-y-4"><ui.Card title="Action Inbox" aside={<ui.Button busy={busy==="process"} onClick={()=>void process()}>Xử lý ingress chờ</ui.Button>}>
+    {error&&<ui.Notice tone="danger">{error}</ui.Notice>}<ui.Notice>Intake bảo thủ theo dấu hiệu yêu cầu. Chấp nhận nội bộ không tạo cam kết thương mại hoặc gửi tin.</ui.Notice><ui.Field label="Lý do review"><ui.Input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Bằng chứng hoặc lý do cho quyết định"/></ui.Field>
+    <div className="cnb-list cnb-sublist">{requests.length===0?<ui.Empty>Chưa có request từ các sự kiện được phép.</ui.Empty>:requests.map(r=><div className="cnb-row" key={r.id}><div><strong>{r.title}</strong><small>{r.state} · revision {r.revision}</small></div><div className="cnb-actions">{r.state==="new"&&<ui.Button disabled={!reason.trim()} busy={busy===r.id} onClick={()=>void decide(r,"assessing")}>Bắt đầu đánh giá</ui.Button>}{r.state==="assessing"&&<><ui.Button disabled={!reason.trim()} busy={busy===r.id} onClick={()=>void decide(r,"accepted")}>Chấp nhận nội bộ</ui.Button><ui.Button variant="secondary" disabled={!reason.trim()} onClick={()=>void decide(r,"rejected")}>Từ chối</ui.Button></>}</div></div>)}</div>
+  </ui.Card><ui.Card title="Mục cần owner xem"><div className="cnb-list">{items.length===0?<ui.Empty>Không có mục chờ review.</ui.Empty>:items.map(i=><div className="cnb-row" key={i.id}><div><strong>{i.reason}</strong><small>{i.entity_type} · {i.entity_id.slice(0,8)}</small></div><ui.Button variant="secondary" disabled={!reason.trim()} busy={busy===i.id} onClick={()=>void dismiss(i)}>Bỏ qua có lý do</ui.Button></div>)}</div></ui.Card></div>;
+}

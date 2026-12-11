@@ -6,14 +6,20 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from agent_app.auth import ADMIN, Principal
+from agent_app.plugins import PluginError
+from agentcore import ModelError
 
+from .chat import OwnerChat
 from .connector_auth import ConnectorAdmin
 from .domain import CnbError
+from .intake import IntakeService
 from .memory import MemoryService
 from .people import PeopleService
 from .plugin import CnbPlugin
+from .reports import ReportService
 from .work import WorkService
 
 
@@ -89,6 +95,27 @@ class TaskChange(Body):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class RequestChange(Body):
+    revision: int = Field(ge=1)
+    state: Literal["assessing", "accepted", "rejected", "deferred", "fulfilled", "closed"]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class InboxChange(Body):
+    revision: int = Field(ge=1)
+    state: Literal["resolved", "dismissed"]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ChatBody(Body):
+    message: str = Field(min_length=1, max_length=10_000)
+    allow_actions: bool = False
+
+
+class ReportBody(Body):
+    period: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9:._-]+$")
+
+
 class PersonBody(Body):
     name: str = Field(min_length=1, max_length=200)
     aliases: str = Field(default="", max_length=500)
@@ -119,6 +146,9 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     work_service = WorkService(plugin)
     people_service = PeopleService(plugin)
     connector_admin = ConnectorAdmin(plugin.ctx)
+    intake = IntakeService(plugin)
+    owner_chat = OwnerChat(plugin)
+    report_service = ReportService(plugin)
 
     def actor(request: Request, project_id: str | None = None):
         principal = getattr(request.state, "principal", None)
@@ -132,10 +162,58 @@ def routes(plugin: CnbPlugin) -> APIRouter:
             return await work
         except CnbError as err:
             raise HTTPException(err.status, str(err)) from err
+        except (PluginError, ModelError):
+            raise HTTPException(
+                409,
+                "Model chưa sẵn sàng. Kiểm tra cấu hình tại trang Model; không có tác vụ nào được xác nhận gửi ra ngoài.",
+            ) from None
+        except IntegrityError:
+            raise HTTPException(409, "Liên kết không hợp lệ, đã bị xóa hoặc đã tồn tại.") from None
+        except SQLAlchemyError:
+            raise HTTPException(
+                503, "Database tạm thời không sẵn sàng. Không xác nhận thao tác thành công."
+            ) from None
 
     @router.get("/dashboard")
     async def dashboard(request: Request) -> dict[str, Any]:
         return await guarded(plugin.dashboard(actor(request)))
+
+    @router.post("/ingress/process")
+    async def process_ingress(request: Request, project_id: str | None = None):
+        actor(request).require_owner()
+        return await guarded(intake.run_batch(project_id=project_id))
+
+    @router.get("/projects/{project_id}/requests")
+    async def project_requests(project_id: str, request: Request, page: int = 0):
+        return await guarded(intake.requests(actor(request, project_id), project_id, page))
+
+    @router.patch("/projects/{project_id}/requests/{request_id}")
+    async def decide_request(project_id: str, request_id: str, body: RequestChange, request: Request):
+        return await guarded(
+            intake.decide(
+                actor(request, project_id), project_id, request_id, body.revision, body.state, body.reason
+            )
+        )
+
+    @router.post("/projects/{project_id}/chat")
+    async def chat(project_id: str, body: ChatBody, request: Request):
+        return await guarded(
+            owner_chat.chat(
+                actor(request, project_id), project_id, body.message, allow_actions=body.allow_actions
+            )
+        )
+
+    @router.post("/projects/{project_id}/reports", status_code=201)
+    async def make_report(project_id: str, body: ReportBody, request: Request):
+        return await guarded(report_service.generate(actor(request, project_id), project_id, body.period))
+
+    @router.get("/projects/{project_id}/reports")
+    async def reports(project_id: str, request: Request, page: int = 0):
+        return await guarded(report_service.list(actor(request, project_id), project_id, page))
+
+    @router.get("/projects/{project_id}/reports/{report_id}")
+    async def report(project_id: str, report_id: str, request: Request):
+        return await guarded(report_service.read(actor(request, project_id), project_id, report_id))
 
     @router.get("/projects")
     async def projects(request: Request) -> dict[str, Any]:
@@ -250,10 +328,16 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         return await guarded(plugin.create_conversation(actor(request, body.project_id), body.model_dump()))
 
     @router.get("/inbox")
-    async def inbox(request: Request, state: str = "open") -> dict[str, Any]:
+    async def inbox(request: Request, state: str = "open", project_id: str | None = None) -> dict[str, Any]:
         if state not in {"open", "resolved", "dismissed"}:
             raise HTTPException(422, "state không hợp lệ.")
-        return {"items": await guarded(plugin.inbox(actor(request), state))}
+        return {"items": await guarded(plugin.inbox(actor(request, project_id), state, project_id))}
+
+    @router.patch("/projects/{project_id}/inbox/{item_id}")
+    async def resolve_inbox(project_id: str, item_id: str, body: InboxChange, request: Request):
+        return await guarded(
+            plugin.resolve_inbox(actor(request, project_id), project_id, item_id, body.model_dump())
+        )
 
     @router.get("/tasks")
     async def tasks(request: Request, state: str = "", project_id: str | None = None) -> dict[str, Any]:

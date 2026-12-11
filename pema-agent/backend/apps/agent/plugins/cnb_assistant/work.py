@@ -23,6 +23,8 @@ class WorkService:
         self, actor: ActorContext, project_id: str, values: dict[str, Any]
     ) -> dict[str, Any]:
         actor.require_owner()
+        if not values["title"].strip():
+            raise CnbError(422, "Tên task không được để trống.")
         source_id = values.get("source_id")
         quote = values.get("quote", "")
         line = values.get("line")

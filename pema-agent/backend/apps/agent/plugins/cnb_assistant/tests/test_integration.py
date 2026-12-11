@@ -5,6 +5,7 @@ Run via compose's migrate service with checkout/tests mounted. Never points to C
 
 from __future__ import annotations
 
+import asyncio
 import os
 import unittest
 import uuid
@@ -13,10 +14,13 @@ from types import SimpleNamespace
 
 import httpx
 import psycopg
+from cnb_assistant.chat import OwnerChat
 from cnb_assistant.domain import ActorContext, CnbError, transition_task
+from cnb_assistant.intake import IntakeService
 from cnb_assistant.memory import MemoryService
 from cnb_assistant.people import PeopleService
 from cnb_assistant.plugin import CnbPlugin
+from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
 from cnb_assistant.work import WorkService
 from fastapi import FastAPI
@@ -27,6 +31,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from agent_app.auth import ADMIN, CHAT, Principal
 from agentcore.channels import InboundMessage, ObservedMessage
+from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_call
 
 
 class Integration(unittest.IsolatedAsyncioTestCase):
@@ -45,12 +50,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         ) as conn:
             conn.execute("CREATE SCHEMA agent_rt")
             conn.execute("SET search_path TO agent_rt")
-            conn.execute(
-                (Path(__file__).parents[1] / "migrations/0001_foundation.sql").read_text(encoding="utf-8")
-            )
-            conn.execute(
-                (Path(__file__).parents[1] / "migrations/0002_reviewed_work.sql").read_text(encoding="utf-8")
-            )
+            for migration in sorted((Path(__file__).parents[1] / "migrations").glob("*.sql")):
+                conn.execute(migration.read_text(encoding="utf-8"))
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -290,6 +291,212 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertFalse(identity["permissions_granted"])
+
+    async def test_request_intake_is_atomic_and_idempotent_without_external_promise(self):
+        conversation = await self.conversation()
+        await self.plugin.persist_event(
+            project_id=self.project["id"],
+            conversation_id=conversation["id"],
+            message_id="request-1",
+            sender_id="customer",
+            sender_name="Customer fixture",
+            origin="inbound",
+            body="Vui lòng gửi bản đánh giá.",
+            source_at="",
+            require_listen=True,
+        )
+        intake = IntakeService(self.plugin)
+        first = await intake.run_batch()
+        second = await intake.run_batch()
+        self.assertEqual(first["processed"], 1)
+        self.assertEqual(second["processed"], 0)
+        self.assertFalse(first["results"][0]["external_message_sent"])
+        requests = (await intake.requests(self.owner, self.project["id"]))["requests"]
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["state"], "new")
+        self.assertEqual((await self.plugin.tasks(self.owner))[0]["kind"], "assessment")
+
+    async def test_completion_claim_creates_review_without_completing_task(self):
+        conversation = await self.conversation()
+        await WorkService(self.plugin).create_task(
+            self.owner, self.project["id"], {"title": "Verify outcome"}
+        )
+        await self.plugin.persist_event(
+            project_id=self.project["id"],
+            conversation_id=conversation["id"],
+            message_id="claim-1",
+            sender_id="staff",
+            sender_name="Staff fixture",
+            origin="inbound",
+            body="Tôi đã hoàn thành.",
+            source_at="",
+            require_listen=True,
+        )
+        await IntakeService(self.plugin).run_batch()
+        self.assertEqual((await self.plugin.tasks(self.owner))[0]["state"], "open")
+        self.assertEqual((await self.plugin.inbox(self.owner))[0]["reason"], "completion_claim")
+
+    async def test_repeated_request_adds_evidence_without_duplicate_work(self):
+        conversation = await self.conversation()
+        for message_id in ["repeat-a", "repeat-b"]:
+            await self.plugin.persist_event(
+                project_id=self.project["id"],
+                conversation_id=conversation["id"],
+                message_id=message_id,
+                sender_id="same-customer",
+                sender_name="Same",
+                origin="inbound",
+                body="Nhờ gửi bản tổng hợp.",
+                source_at="",
+                require_listen=True,
+            )
+        intake = IntakeService(self.plugin)
+        await intake.run_batch()
+        self.assertEqual(len((await intake.requests(self.owner, self.project["id"]))["requests"]), 1)
+        self.assertEqual(len(await self.plugin.tasks(self.owner)), 1)
+        async with self.engine.connect() as conn:
+            count = (
+                await conn.execute(
+                    text("SELECT count(*) FROM agent_rt.cnb_request_event WHERE tenant_id=:tenant"),
+                    {"tenant": self.tenant},
+                )
+            ).scalar_one()
+        self.assertEqual(count, 2)
+
+    async def test_retention_policy_required_before_conversation_listen(self):
+        project = await self.plugin.create_project(self.owner, {"title": "No approved retention"})
+        with self.assertRaises(CnbError) as denied:
+            await self.plugin.create_conversation(
+                self.owner,
+                {"project_id": project["id"], "channel": "zalo-test", "thread_id": "new", "listen": True},
+            )
+        self.assertEqual(denied.exception.status, 422)
+
+    async def test_request_decision_is_internal_only_and_revision_checked(self):
+        conversation = await self.conversation()
+        await self.plugin.persist_event(
+            project_id=self.project["id"],
+            conversation_id=conversation["id"],
+            message_id="decide-1",
+            sender_id="customer",
+            sender_name="Customer",
+            origin="inbound",
+            body="Cần bản đánh giá.",
+            source_at="",
+            require_listen=True,
+        )
+        intake = IntakeService(self.plugin)
+        await intake.run_batch()
+        request = (await intake.requests(self.owner, self.project["id"]))["requests"][0]
+        await intake.decide(
+            self.owner, self.project["id"], request["id"], 1, "assessing", "Owner checking feasibility"
+        )
+        accepted = await intake.decide(
+            self.owner, self.project["id"], request["id"], 2, "accepted", "Internal approval only"
+        )
+        self.assertFalse(accepted["commercial_commitment_created"])
+        self.assertFalse(accepted["external_message_sent"])
+        with self.assertRaises(CnbError):
+            await intake.decide(self.owner, self.project["id"], request["id"], 1, "rejected", "stale")
+
+    async def test_private_report_concurrent_dedupe_and_scope(self):
+        service = ReportService(self.plugin)
+        a, b = await asyncio.gather(
+            *(service.generate(self.owner, self.project["id"], "daily:2026-12-11") for _ in range(2))
+        )
+        self.assertEqual(a["id"], b["id"])
+        self.assertEqual(sum(result["duplicate"] for result in (a, b)), 1)
+        self.assertEqual(
+            (await service.read(self.owner, self.project["id"], a["id"]))["delivery"], "not_requested"
+        )
+        other = await self.plugin.create_project(self.owner, {"title": "Other report scope"})
+        with self.assertRaises(CnbError):
+            await service.read(self.owner, other["id"], a["id"])
+        with self.assertRaises(CnbError):
+            await service.read(ActorContext("spoof", "customer"), self.project["id"], a["id"])
+
+    async def test_report_invalidates_after_task_change_and_regenerates_same_period(self):
+        service = ReportService(self.plugin)
+        work = WorkService(self.plugin)
+        task = await work.create_task(self.owner, self.project["id"], {"title": "Report fixture"})
+        report = await service.generate(self.owner, self.project["id"], "daily:test")
+        await work.change_task(
+            self.owner,
+            self.project["id"],
+            task["id"],
+            {"revision": 1, "state": "reported_done", "reason": "claim"},
+        )
+        with self.assertRaises(CnbError):
+            await service.read(self.owner, self.project["id"], report["id"])
+        refreshed = await service.generate(self.owner, self.project["id"], "daily:test")
+        self.assertEqual(refreshed["id"], report["id"])
+        body = await service.read(self.owner, self.project["id"], report["id"])
+        self.assertIn("reported_done", body["body"])
+        self.assertEqual(body["revision"], 2)
+
+    async def test_source_delete_clears_derived_report_body(self):
+        service = ReportService(self.plugin)
+        source = await self.plugin.source(
+            self.owner,
+            {"project_id": self.project["id"], "title": "Report source", "body": "Sensitive synthetic claim"},
+        )
+        await WorkService(self.plugin).create_task(
+            self.owner,
+            self.project["id"],
+            {
+                "title": "Sensitive synthetic claim",
+                "source_id": source["id"],
+                "line": 1,
+                "quote": "Sensitive synthetic claim",
+            },
+        )
+        report = await service.generate(self.owner, self.project["id"], "delete:test")
+        await MemoryService(self.plugin).delete_source(self.owner, self.project["id"], source["id"], 1)
+        with self.assertRaises(CnbError):
+            await service.read(self.owner, self.project["id"], report["id"])
+        stored = await self.plugin._all(
+            "SELECT body,status FROM agent_rt.cnb_report WHERE tenant_id=:tenant AND agent=:agent AND id=:id",
+            {"id": report["id"]},
+        )
+        self.assertEqual(stored[0], {"body": "", "status": "invalidated"})
+
+    async def test_new_work_and_project_archive_invalidate_reports(self):
+        service = ReportService(self.plugin)
+        report = await service.generate(self.owner, self.project["id"], "new:test")
+        await WorkService(self.plugin).create_task(self.owner, self.project["id"], {"title": "New work"})
+        with self.assertRaises(CnbError):
+            await service.read(self.owner, self.project["id"], report["id"])
+        await service.generate(self.owner, self.project["id"], "new:test")
+        await self.plugin.update_project(
+            self.owner, self.project["id"], {"title": "Archived", "revision": 1, "status": "archived"}
+        )
+        with self.assertRaises(CnbError):
+            await service.read(self.owner, self.project["id"], report["id"])
+
+    async def test_owner_chat_scopes_tools_and_creates_task_only_when_allowed(self):
+        model = ScriptedModel(
+            [
+                calls(tool_call("cnb_create_task", {"title": "Explicit owner task"})),
+                reply("Đã tạo task owner."),
+            ]
+        )
+        response = await OwnerChat(self.plugin).chat(
+            self.owner, self.project["id"], "Tạo task Explicit owner task", allow_actions=True, model=model
+        )
+        self.assertEqual(len(response["actions"]), 1)
+        self.assertEqual(response["external_messages_sent"], 0)
+        tools = [t.name for t in model.requests[0].tools]
+        self.assertEqual(set(tools), {"cnb_search", "cnb_work", "cnb_create_task"})
+        self.assertEqual((await self.plugin.tasks(self.owner))[0]["title"], "Explicit owner task")
+
+    async def test_owner_chat_read_only_and_customer_gate(self):
+        model = ScriptedModel([reply("Chưa có đủ nguồn.")])
+        await OwnerChat(self.plugin).chat(self.owner, self.project["id"], "Cho biết công việc", model=model)
+        self.assertEqual({t.name for t in model.requests[0].tools}, {"cnb_search", "cnb_work"})
+        with self.assertRaises(CnbError):
+            await OwnerChat(self.plugin).chat(
+                ActorContext("spoof", "customer"), self.project["id"], "read", model=model
+            )
 
     async def test_http_auth_and_body_scope_forgery(self):
         app = FastAPI()
