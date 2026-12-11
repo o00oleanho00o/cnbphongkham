@@ -262,3 +262,14 @@ Browser1920×1080 và bốnviewport khác đã kiểm khôngdocumentoverflow tro
 Fixture protocol cuối vẫn5modelcalls(2Web+3DM)/1USERsend sau replay; scope_checked=true và1report_ref. KhôngliveZalo/model trongcaseDM. Fixture **cnb-report-ui-check** đã teardown đủ4containers/3volumes/network, khôngđụngmain/Clinic. Main còn0014tại checkpoint này; bước kếtiếp commit→runner chỉ thêm0015→recreateassistant giữvolumes/phiên→health/Websmoke→pushintegration. KhôngtựbậtgrantDMthật, khôngmergebasereset/forcepush.
 
 Phần còn mở sau slice: DM-to-group có ownerreview đích/nội dung, boundedcase hỏi người cụ thể rồi báo chủ, digest địnhkỳ/researchopt-in, backup/restore/retentiongates. Khônggọi toàn bộ sảnphẩm complete. Recovery dùngcoordinator zalo-integration-2010 vàautomation hiệncó, khôngtạo workertrùng.
+## Triển khai0015 hoàn tất — 12/12/2026
+
+Feature **accef73daa917486844c48ece4a0ae187cba06e8** đã commit/push `feat/cnb-assistant`; remote ref được đối chiếu khớp. Main migrationrunner chỉ thêm **0015_calendar_reports.sql**; không chạy lại SQL cũ/checksum. Recreate assistant giữ phiên/volumes, Zalo không recreate. RunningimageId chính xác **c74890b1633046a67d346eb5f610c2ca287e37e8a1616ccca55f59b58ac0cb84**; 74bfa432 ở checkpoint trước là configdigest trong buildlog, không phải imageId dockerinspect. Assistant/Postgres/Zalo healthy, LAN `/health`200/statusok.
+
+Lượt health ngay sau restart kết nối kếtthúc sớm do startup; kiểm lại sau boot đãok. Diagnostic đầu dùng nhầm cột runtime last_started_at/last_ok_at và bị SQLerror; đọc schema rồi dùng last_tick_at/last_error_code: heartbeat reminder còn mới, khônglỗi. Không sửa dữliệu vì chẩnđoán lỗi.
+
+MainWeb LAN vàloopback mởđược trang đăngnhập bản mới, consoleerrors[]; không có phiên đăngnhập còn hiệu lực trongbrowser này nên không claim liveWeb/Model reportUAT lần này, không tự tạo principal/token hoặc đổi mật khẩu. Chức năng authenticated đã có actualAPI/DB/worker + browserfixture vàfakeModel/Zalo tests như checkpoint trên. Server nhận đúng identity_question cho câu cómention userbáo; chưa gửi lại liveAgentTest lượt này (các lần live22:38/00:44 nằm checkpointtrước).
+
+**0 DMgrant thật đang hiệu lực**; khôngtự bật quyền hoặc gửi liveZalo. Người dùng muốn hỏi riêng cần tự bật Thiếtlập trợlý→ChatriêngZalo vớiUID đãxácminh. Fixture đãdọn, tab19đóng, khôngprocess/browser chờ. Finalsuite158/158PASS104.373s; RuffF/I+Docker/TS/VitePASS. Khôngmergebasereset/forcepush, khôngđụngproduction. Chỉ còn package-pormpt-no-commit/ vàskill__pycache__/ làuntrackedđã cótừtrước.
+
+Tiếp theo: boundedpublication từDM sangnhóm córeview đích/nội dung, casehỏi ngườicụthể/báochủ với hạn/budget; recurringdigest/researchopt-in vàbackup/restoregates cònmở. Automation44f0987f-4df6-4ba4-8c33-90be1a96bed9 giữnguyên, coordinatorzalo-integration-2010, khôngtạo workertrùng.
