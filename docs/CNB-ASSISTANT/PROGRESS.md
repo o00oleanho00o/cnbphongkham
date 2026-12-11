@@ -22,3 +22,10 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 - Opt-in connector durable receiver được await trước ACK; CNB bypass generic chat dispatcher; thiếu receiver fail closed. Clinic default giữ cũ.
 - Test isolated PostgreSQL: 10/10 PASS sau sửa nullable parameter; xem TEST_REPORT. Callback/security regressions đang bổ sung. R0.1 vẫn PARTIAL: strict capture và standalone Zalo auth/QR chưa triển khai, live disabled.
 - Next atomic task: chốt foundation checks/commit, rồi Context Studio + evidence/work review UI/API. Không push/merge, không live customer data. Không commit ZIP hoặc `.env`.
+
+## R0.2/R0.3 backend checkpoint
+
+- Added migration `0002_reviewed_work.sql`: typed fact kind/effective dates, owner correction flag, fact revision history, evidence-backed task fields and task transition history.
+- Added owner-only Context Studio APIs: source listing/paged line preview, quote validation, source deletion propagation, fact proposal/review/history. Added people/identity listing, explicit owner confirmation and revocation; identity suggestion never grants permissions.
+- Added work APIs: evidence-backed task creation, optimistic revision/state changes, reported_done inbox and owner confirmation, task timeline. No external assignment message.
+- Added 3 new integration checks to existing 14 baseline checks. Result collection pending before commit. UI still foundation dashboard; Context Studio/Memory/Work panels next.

@@ -21,3 +21,9 @@ R0.1: IN PROGRESS. Chưa release-ready. Không có test count nào được suy 
 - Readback test chứng minh DB persistence, chưa thay thế crash process/restart fault injection. Strict connector capture và standalone connector QR/JWKS vẫn chưa xong nên R0.1 PARTIAL.
 
 Callback regression added: required receiver missing fails closed; legacy default remains old dispatch; signed observed callback returns failure when persistence raises; invalid HMAC never reaches persistence. Full suite after these tests: **14/14 PASS**, 9.299s. Ruff F/I checks auto-fixed 3 issues, formatter applied; no claim of full strict lint yet. Compose rebuild/restart CNB after those fixes succeeded; Clinic was not restarted.
+
+## Memory/work backend checkpoint
+
+Isolated PostgreSQL suite with migration 0002: **17/17 PASS**, 10.497s. Includes typed fact proposal → owner confirmation + revision history, evidence-backed task → reported_done → owner completed, explicit identity ownership confirmation gate, and prior 14 ingress/security tests. No live model or Zalo calls.
+
+The first UI build after Context Studio changes failed TypeScript's empty-array inference in no-project branch. Fixed with explicit Source[]/Fact[] locals. Rerun build result recorded at next checkpoint. R0.2/R0.3 remain PARTIAL pending usable UI flows, extraction/runtime and remaining gates.

@@ -14,6 +14,9 @@ from types import SimpleNamespace
 import httpx
 import psycopg
 from cnb_assistant.domain import ActorContext, CnbError, transition_task
+from cnb_assistant.memory import MemoryService
+from cnb_assistant.people import PeopleService
+from cnb_assistant.work import WorkService
 from cnb_assistant.plugin import CnbPlugin
 from cnb_assistant.routes import routes
 from fastapi import FastAPI
@@ -44,6 +47,9 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             conn.execute("SET search_path TO agent_rt")
             conn.execute(
                 (Path(__file__).parents[1] / "migrations/0001_foundation.sql").read_text(encoding="utf-8")
+            )
+            conn.execute(
+                (Path(__file__).parents[1] / "migrations/0002_reviewed_work.sql").read_text(encoding="utf-8")
             )
 
     @classmethod
@@ -197,6 +203,32 @@ class Integration(unittest.IsolatedAsyncioTestCase):
                 {"project_id": self.project["id"], "channel": "zalo-test", "thread_id": "x", "respond": True},
             )
         self.assertEqual(failed.exception.status, 403)
+
+    async def test_evidence_memory_review_and_history(self):
+        memory = MemoryService(self.plugin)
+        source = await self.plugin.source(self.owner, {'project_id': self.project['id'], 'title': 'Meeting', 'body': 'Lan đề xuất A\nOwner xác nhận B'})
+        proposed = await memory.propose_fact(self.owner, self.project['id'], {'source_id': source['id'], 'line': 1, 'quote': 'Lan đề xuất A', 'statement': 'Có đề xuất A', 'kind': 'proposal'})
+        self.assertEqual((await memory.facts(self.owner, self.project['id']))['facts'][0]['status'], 'proposed')
+        reviewed = await memory.review_fact(self.owner, self.project['id'], proposed['id'], {'revision': 1, 'status': 'confirmed', 'reason': 'Owner đã kiểm tra quote'})
+        self.assertEqual(reviewed['revision'], 2)
+        self.assertEqual(len(await memory.history(self.owner, self.project['id'], proposed['id'])), 1)
+
+    async def test_work_source_evidence_and_owner_confirmation(self):
+        work = WorkService(self.plugin)
+        source = await self.plugin.source(self.owner, {'project_id': self.project['id'], 'title': 'Note', 'body': 'Làm bản đánh giá trước thứ sáu.'})
+        task = await work.create_task(self.owner, self.project['id'], {'title': 'Đánh giá', 'source_id': source['id'], 'line': 1, 'quote': 'Làm bản đánh giá trước thứ sáu.'})
+        done = await work.change_task(self.owner, self.project['id'], task['id'], {'revision': 1, 'state': 'reported_done', 'reason': 'Stakeholder gửi bằng chứng'})
+        self.assertEqual(done['revision'], 2)
+        completed = await work.change_task(self.owner, self.project['id'], task['id'], {'revision': 2, 'state': 'completed', 'reason': 'Owner đã xác nhận'})
+        self.assertEqual(completed['state'], 'completed')
+
+    async def test_identity_never_grants_owner_without_explicit_confirmation(self):
+        people = PeopleService(self.plugin)
+        person = await people.create(self.owner, 'Người thử nghiệm')
+        with self.assertRaises(CnbError):
+            await people.confirm(self.owner, {'provider': 'zalo', 'account': 'cnb-test', 'external_id': 'uid-1', 'person_id': person['id'], 'is_owner': True, 'confirm_ownership': False})
+        identity = await people.confirm(self.owner, {'provider': 'zalo', 'account': 'cnb-test', 'external_id': 'uid-1', 'person_id': person['id'], 'is_owner': False})
+        self.assertFalse(identity['permissions_granted'])
 
     async def test_http_auth_and_body_scope_forgery(self):
         app = FastAPI()
