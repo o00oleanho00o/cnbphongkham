@@ -53,7 +53,7 @@ export function AccountsPanel() {
     let stopped=false;let timer:ReturnType<typeof setTimeout>;let count=0;
     const check=async()=>{
       try{const rows=await refresh();if(stopped)return;
-        if(rows.some(a=>a.id===session.id&&a.has_credentials&&a.running)){setNotice("Đã đăng nhập và kết nối Zalo. Chọn project trong CNB Assistant → Channels để duyệt nhóm hoặc DM cần tiếp nhận.");setSession(null);return;}
+        if(rows.some(a=>a.id===session.id&&a.has_credentials&&a.running)){setNotice("Đã đăng nhập và kết nối Zalo. Mở Nhóm Zalo & trả lời để chọn nhóm và quyền.");setSession(null);return;}
         if(++count<10)timer=setTimeout(()=>void check(),2000);
         else setNotice("Đã quét QR; tài khoản chưa báo kết nối. Bấm Kiểm tra kết nối để xem trạng thái mới nhất.");
       }catch(err){if(!stopped)setError(messageOf(err));}
@@ -108,8 +108,8 @@ export function AccountsPanel() {
       {session?.id===a.id&&<div className="cnb-qr"><div>{session.qr.qr_png_base64&&activeQr.has(session.qr.state)&&<img alt="Mã QR đăng nhập tài khoản Zalo" src={`data:image/png;base64,${session.qr.qr_png_base64}`}/>}</div><div><p role="status">{qrLabels[session.qr.state]||"Chưa xác định trạng thái đăng nhập."}</p><ui.Button variant="ghost" onClick={()=>{generation.current++;setSession(null);}}>Ẩn mã QR</ui.Button></div></div>}
       <small className="cnb-muted">Mã kết nối: zalo-{a.id}</small>
     </section>)}</div>
-    <p className="cnb-muted">Đăng nhập không tự bật thu tin hay trả lời. Trong CNB Assistant → Channels, chọn project rồi duyệt nhóm hoặc DM và đồng bộ. Không khôi phục lịch sử trò chuyện cũ.</p>
+    <p className="cnb-muted">Đăng nhập không tự bật thu tin hay trả lời. Vào menu Nhóm Zalo & trả lời, chọn nhóm và bấm Lưu & áp dụng. Không khôi phục lịch sử trò chuyện cũ.</p>
   </ui.Card>;
 }
 
-export function ZaloPage(){return <div className="cnb-page space-y-4"><header className="cnb-header"><div><h1>Kết nối Zalo</h1><p className="cnb-muted">Thêm tài khoản, đăng nhập bằng QR và kiểm tra kết nối.</p></div></header><AccountsPanel/></div>;}
+export function ZaloPage(){return <div className="cnb-page space-y-4"><header className="cnb-header"><div><h1>Kết nối Zalo</h1><p className="cnb-muted">Thêm tài khoản, đăng nhập bằng QR và kiểm tra kết nối.</p></div><a href="#/p/cnb_assistant/zalo-groups">Chọn nhóm & bật trả lời →</a></header><AccountsPanel/></div>;}

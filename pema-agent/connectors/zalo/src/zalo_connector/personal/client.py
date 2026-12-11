@@ -74,7 +74,9 @@ def _error_from(payload: Mapping[str, Any], status_code: int) -> ZaloBridgeError
             str(fields.get("message", "")),
             code=code if isinstance(code, int) and not isinstance(code, bool) else None,
         )
-    return ZaloBridgeError("transport", f"unexpected bridge answer (HTTP {status_code})")
+    return ZaloBridgeError(
+        "transport", f"unexpected bridge answer (HTTP {status_code})"
+    )
 
 
 def _qr_status(payload: Mapping[str, Any]) -> BridgeQrStatus:
@@ -99,18 +101,34 @@ class BridgeClient:
         timeout_s: float = 20.0,
     ) -> None:
         self.secret = secret
-        self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout_s, transport=transport)
+        self._http = httpx.AsyncClient(
+            base_url=base_url, timeout=timeout_s, transport=transport
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
 
     async def request(
-        self, method: str, path: str, body: JsonObject | None = None, *, params: dict[str, str] | None = None
+        self,
+        method: str,
+        path: str,
+        body: JsonObject | None = None,
+        *,
+        params: dict[str, str] | None = None,
     ) -> JsonObject:
-        raw = b"" if body is None else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
-        headers = {"content-type": "application/json", **signed_headers(self.secret, raw)}
+        raw = (
+            b""
+            if body is None
+            else json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        )
+        headers = {
+            "content-type": "application/json",
+            **signed_headers(self.secret, raw),
+        }
         try:
-            response = await self._http.request(method, path, content=raw, headers=headers, params=params)
+            response = await self._http.request(
+                method, path, content=raw, headers=headers, params=params
+            )
         except httpx.HTTPError as err:
             raise ZaloBridgeError("transport", type(err).__name__) from None
         try:
@@ -137,7 +155,10 @@ class BridgeClient:
             "POST",
             f"/v1/accounts/{account_id}/start",
             # The bridge's schema takes ``reason`` as a string or not at all, never null.
-            {"credential": credential, "kill_switch": {"on": False, "scope": "proactive"}},
+            {
+                "credential": credential,
+                "kill_switch": {"on": False, "scope": "proactive"},
+            },
         )
         return str(payload.get("own_id", ""))
 
@@ -153,10 +174,14 @@ class BridgeClient:
         )
 
     async def start_qr_login(self, account_id: str) -> BridgeQrStatus:
-        return _qr_status(await self.request("POST", f"/v1/accounts/{account_id}/login/qr", {}))
+        return _qr_status(
+            await self.request("POST", f"/v1/accounts/{account_id}/login/qr", {})
+        )
 
     async def get_qr_login(self, account_id: str) -> BridgeQrStatus:
-        return _qr_status(await self.request("GET", f"/v1/accounts/{account_id}/login/qr"))
+        return _qr_status(
+            await self.request("GET", f"/v1/accounts/{account_id}/login/qr")
+        )
 
     def account(self, account_id: str, own_id: str = "") -> BridgeAccountApi:
         return BridgeAccountApi(self, account_id, own_id)
@@ -190,30 +215,46 @@ class BridgeAccountApi:
             "proactive": proactive,
         }
         if styles:
-            body["styles"] = [{"start": s.start, "len": s.length, "st": s.style} for s in styles]
+            body["styles"] = [
+                {"start": s.start, "len": s.length, "st": s.style} for s in styles
+            ]
         if quote is not None:
             body["quote"] = quote
         return await self._client.request("POST", self._path("send"), body)
 
     async def send_typing_event(self, thread_id: str, thread_type: ThreadKind) -> None:
         await self._client.request(
-            "POST", self._path("typing"), {"thread_id": thread_id, "thread_type": int(thread_type)}
+            "POST",
+            self._path("typing"),
+            {"thread_id": thread_id, "thread_type": int(thread_type)},
         )
 
-    async def send_delivered_event(self, params: Sequence[JsonObject], thread_type: ThreadKind) -> None:
+    async def send_delivered_event(
+        self, params: Sequence[JsonObject], thread_type: ThreadKind
+    ) -> None:
         await self._client.request(
             "POST",
             self._path("receipts/delivered"),
             {"is_seen": False, "params": list(params), "thread_type": int(thread_type)},
         )
 
-    async def send_seen_event(self, params: Sequence[JsonObject], thread_type: ThreadKind) -> None:
+    async def send_seen_event(
+        self, params: Sequence[JsonObject], thread_type: ThreadKind
+    ) -> None:
         await self._client.request(
-            "POST", self._path("receipts/seen"), {"params": list(params), "thread_type": int(thread_type)}
+            "POST",
+            self._path("receipts/seen"),
+            {"params": list(params), "thread_type": int(thread_type)},
         )
 
     async def add_reaction(
-        self, icon_key: str, *, msg_id: str, cli_msg_id: str, thread_id: str, thread_type: ThreadKind
+        self,
+        icon_key: str,
+        *,
+        msg_id: str,
+        cli_msg_id: str,
+        thread_id: str,
+        thread_type: ThreadKind,
     ) -> None:
         """``icon_key`` is a key of ``REACTION_ICONS``; the bridge maps it to the zca-js value."""
         await self._client.request(
@@ -230,21 +271,32 @@ class BridgeAccountApi:
 
     async def get_user_info(self, uid: str) -> JsonObject:
         """zca-js ``getUserInfo``: ``{"changed_profiles": {<uid>: {...}}}``."""
-        payload = await self._client.request("GET", self._path("user-info"), params={"uid": uid})
+        payload = await self._client.request(
+            "GET", self._path("user-info"), params={"uid": uid}
+        )
         data = payload.get("data")
         return cast(JsonObject, data) if isinstance(data, dict) else {}
 
     async def get_group_info(self, thread_id: str) -> JsonObject:
         """zca-js ``getGroupInfo``: ``{"gridInfoMap": {<id>: {"name": ...}}}``."""
-        payload = await self._client.request("GET", self._path("group-info"), params={"thread_id": thread_id})
+        payload = await self._client.request(
+            "GET", self._path("group-info"), params={"thread_id": thread_id}
+        )
         data = payload.get("data")
         return cast(JsonObject, data) if isinstance(data, dict) else {}
 
     async def get_all_friends(self) -> list[JsonObject]:
         """``userId``, ``displayName`` and ``zaloName`` only: the bridge strips the rest (phone number...)."""
-        friends = (await self._client.request("GET", self._path("friends"))).get("friends")
+        friends = (await self._client.request("GET", self._path("friends"))).get(
+            "friends"
+        )
         items = cast(list[object], friends) if isinstance(friends, list) else []
         return [cast(JsonObject, item) for item in items if isinstance(item, dict)]
+
+    async def discover_groups(self, offset: int = 0) -> JsonObject:
+        return await self._client.request(
+            "GET", self._path("groups"), params={"offset": str(offset)}
+        )
 
     async def accept_friend_request(self, uid: str) -> None:
         await self._client.request("POST", self._path("friends/accept"), {"uid": uid})

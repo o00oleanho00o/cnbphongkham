@@ -13,17 +13,20 @@ so a channel starts or stops with it.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 import re
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response, status
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .accounts import AccountExistsError
 from .bot.client import LoiZaloBotApi
 from .bot.types import ZaloBotUpdate, unwrap_webhook_payload
+from .channels import OutboundMessage
 from .models import (
     MAX_ACCOUNT_ID_CHARS,
     ZALO_ID_PATTERN,
@@ -44,24 +47,93 @@ from .models import (
     ReactionIconOut,
 )
 from .oa import NOT_AVAILABLE as OA_NOT_AVAILABLE
-from .personal.client import BridgeAccountApi, BridgeClient, BridgeQrStatus, ZaloBridgeError
+from .personal.client import (
+    BridgeAccountApi,
+    BridgeClient,
+    BridgeQrStatus,
+    ZaloBridgeError,
+)
 from .personal.signing import verify_signature
-from .service import LOCKED_OUT, ZaloService
 from .reaction_icons import REACTION_ICONS
+from .service import LOCKED_OUT, ZaloService
 
 logger = logging.getLogger(__name__)
 
 ACCOUNT_ID_PATTERN = r"^[a-z0-9][a-z0-9-]*$"
-AccountId = Annotated[str, Path(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)]
-AccountFilter = Annotated[str | None, Query(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)]
+AccountId = Annotated[
+    str, Path(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)
+]
+AccountFilter = Annotated[
+    str | None, Query(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)
+]
 ZaloId = Annotated[str, Path(pattern=ZALO_ID_PATTERN)]
 ZALO_ID_RULE = re.compile(ZALO_ID_PATTERN)
 MAX_NAMES = 60
 
 
+class ScopedGroupReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    delivery_id: str = Field(pattern=r"^cnb-[a-f0-9]{64}$")
+    thread_id: str = Field(pattern=ZALO_ID_PATTERN)
+    text: str = Field(min_length=1, max_length=1000)
+
+
 def account_routes(service: ZaloService) -> APIRouter:
     router = APIRouter()
     store = service.store
+    reply_lock = asyncio.Lock()
+
+    @router.post("/accounts/{account_id}/scoped-reply")
+    async def scoped_reply(account_id: AccountId, body: ScopedGroupReply):
+        # One short part, no background retry: ambiguous provider outcomes must be reviewed.
+        async with reply_lock:
+            key = "cnb-reply:" + body.delivery_id
+            digest = hashlib.sha256(
+                (account_id + ":" + body.thread_id + ":" + body.text).encode()
+            ).hexdigest()
+            record = await service.store._storage.get(key)
+            if record is not None:
+                if record.get("digest") != digest:
+                    raise HTTPException(
+                        409, "Delivery ID đã được dùng cho nội dung khác."
+                    )
+                return {"status": record["status"]}
+            channel = service.personal_channel(account_id)
+            account = await store.get(account_id)
+            if (
+                not channel
+                or not channel.listening
+                or not account
+                or not account.enabled
+                or not account.strict_admission
+                or body.thread_id not in account.listen_group_ids
+                or not account.respond_to_groups
+                or account.group_allowlist.mode.value != "list"
+                or body.thread_id not in account.group_allowlist.group_ids
+            ):
+                raise HTTPException(
+                    409, "Nhóm không được phép trả lời hoặc tài khoản chưa kết nối."
+                )
+            prepared = channel.prepare(body.text)
+            if prepared is None:
+                raise HTTPException(422, "Nội dung trả lời bị từ chối.")
+            await service.store._storage.put(
+                key, {"digest": digest, "status": "unknown"}
+            )
+            try:
+                await channel.send(
+                    OutboundMessage(
+                        conversation_id=body.thread_id,
+                        text=prepared,
+                        metadata={"thread_type": "group"},
+                    )
+                )
+            except Exception:
+                return {"status": "unknown"}
+            await service.store._storage.put(
+                key, {"digest": digest, "status": "provider_sent"}
+            )
+            return {"status": "provider_sent"}
 
     async def out(account: AccountConfig, warning: str | None = None) -> AccountOut:
         if warning is None and service.state(account.id) in LOCKED_OUT:
@@ -94,14 +166,21 @@ def account_routes(service: ZaloService) -> APIRouter:
         try:
             created = await store.create(body)
         except AccountExistsError as err:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Account id đã tồn tại") from err
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Account id đã tồn tại"
+            ) from err
         await service.sync()
         return await out(created)
 
     @router.patch("/accounts/{account_id}")
     async def update_account(account_id: str, body: AccountUpdate) -> AccountOut:
-        if body.auto_react_icon is not None and body.auto_react_icon not in REACTION_ICONS:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Icon reaction không hợp lệ")
+        if (
+            body.auto_react_icon is not None
+            and body.auto_react_icon not in REACTION_ICONS
+        ):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Icon reaction không hợp lệ"
+            )
         try:
             updated = await store.update(account_id, body)
         except ValueError as err:
@@ -129,13 +208,19 @@ def account_routes(service: ZaloService) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Account không tồn tại")
         if account.channel is not ChannelKind.ZALO_BOT:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Chỉ tài khoản loại bot mới nhận token"
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Chỉ tài khoản loại bot mới nhận token",
             )
         client = service.bot_client(body.token)
         try:
             await client.get_me()
         except LoiZaloBotApi as err:
-            logger.info("bot token of %s refused (%s, HTTP %s)", account_id, err.ma_loi, err.http_status)
+            logger.info(
+                "bot token of %s refused (%s, HTTP %s)",
+                account_id,
+                err.ma_loi,
+                err.http_status,
+            )
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Zalo không chấp nhận token này hoặc không kiểm tra được",
@@ -154,7 +239,8 @@ def account_routes(service: ZaloService) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Account không tồn tại")
         if account.channel is not ChannelKind.ZALO_OA:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Chỉ tài khoản Zalo OA mới nhận khóa OA"
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Chỉ tài khoản Zalo OA mới nhận khóa OA",
             )
         await store.set_secret(account_id, body.model_dump_json())
         return await out(account)
@@ -167,13 +253,16 @@ def account_routes(service: ZaloService) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Account không tồn tại")
         if account.channel is not ChannelKind.ZALO_PERSONAL:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Chỉ tài khoản cá nhân đăng nhập bằng mã QR"
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Chỉ tài khoản cá nhân đăng nhập bằng mã QR",
             )
         client = _bridge_client(service)
         try:
             return _qr_out(await client.start_qr_login(account_id))
         except ZaloBridgeError as err:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Cầu nối Zalo từ chối ({err.kind})") from None
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, f"Cầu nối Zalo từ chối ({err.kind})"
+            ) from None
 
     @router.get("/accounts/{account_id}/login/status")
     async def qr_login_status(account_id: str) -> QrLoginStatus:
@@ -182,7 +271,9 @@ def account_routes(service: ZaloService) -> APIRouter:
         try:
             return _qr_out(await client.get_qr_login(account_id))
         except ZaloBridgeError as err:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Cầu nối Zalo từ chối ({err.kind})") from None
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, f"Cầu nối Zalo từ chối ({err.kind})"
+            ) from None
 
     @router.get("/bridge")
     async def bridge_status() -> dict[str, Any]:
@@ -193,7 +284,10 @@ def account_routes(service: ZaloService) -> APIRouter:
         """Installs the bridge in the background (several minutes); the dashboard polls ``GET /bridge``."""
         now = service.bridge.status()
         if now.version == "external":
-            raise HTTPException(status.HTTP_409_CONFLICT, "Cầu nối chạy ngoài connector, không cài ở đây")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Cầu nối chạy ngoài connector, không cài ở đây",
+            )
         if now.bundled:
             # The bridge is baked into the connector's image: reported as installed, nothing to do (the old
             # route answered 409 here).
@@ -223,7 +317,9 @@ def directory_routes(service: ZaloService) -> APIRouter:
     def running_api(account_id: str) -> BridgeAccountApi:
         api = service.personal_api(account_id)
         if api is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Tài khoản chưa chạy hoặc là kênh bot")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Tài khoản chưa chạy hoặc là kênh bot"
+            )
         return api
 
     @router.get("/friends/{account_id}/requests")
@@ -237,9 +333,14 @@ def directory_routes(service: ZaloService) -> APIRouter:
             friends = await api.get_all_friends()
         except ZaloBridgeError as err:
             logger.warning("friends of %s not listed (%s)", account_id, err.kind)
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Không lấy được danh sách bạn") from None
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "Không lấy được danh sách bạn"
+            ) from None
         return [
-            FriendOut(user_id=user_id, display_name=str(f.get("displayName") or f.get("zaloName") or ""))
+            FriendOut(
+                user_id=user_id,
+                display_name=str(f.get("displayName") or f.get("zaloName") or ""),
+            )
             for f in friends
             if isinstance(user_id := f.get("userId"), str) and user_id
         ]
@@ -252,11 +353,15 @@ def directory_routes(service: ZaloService) -> APIRouter:
             else:
                 await api.reject_friend_request(uid)
         except ZaloBridgeError as err:
-            logger.warning("friend request of %s not decided (%s)", account_id, err.kind)
+            logger.warning(
+                "friend request of %s not decided (%s)", account_id, err.kind
+            )
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "Thao tác thất bại, thử lại sau"
             ) from None
-        await service.friend_requests.delete(account_id, uid)  # only once Zalo took it: a failure is retried
+        await service.friend_requests.delete(
+            account_id, uid
+        )  # only once Zalo took it: a failure is retried
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post("/friends/{account_id}/accept", status_code=status.HTTP_204_NO_CONTENT)
@@ -274,19 +379,27 @@ def directory_routes(service: ZaloService) -> APIRouter:
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> list[ContactOut]:
-        return await service.contacts.list(account_id=account_id, query=q, limit=limit, offset=offset)
+        return await service.contacts.list(
+            account_id=account_id, query=q, limit=limit, offset=offset
+        )
 
     @router.get("/contacts/names")
     async def contact_names(
-        account_id: Annotated[str, Query(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)],
+        account_id: Annotated[
+            str, Query(pattern=ACCOUNT_ID_PATTERN, max_length=MAX_ACCOUNT_ID_CHARS)
+        ],
         ids: str = Query(default="", max_length=3000),
     ) -> dict[str, str]:
         """Display names of the given people (``ids``: Zalo ids separated by commas, at most 60), for the
         dashboard's chat list."""
-        wanted = [uid for uid in ids.split(",") if ZALO_ID_RULE.fullmatch(uid)][:MAX_NAMES]
+        wanted = [uid for uid in ids.split(",") if ZALO_ID_RULE.fullmatch(uid)][
+            :MAX_NAMES
+        ]
         return await service.contacts.names(account_id, wanted)
 
-    @router.delete("/contacts/{account_id}/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+    @router.delete(
+        "/contacts/{account_id}/{user_id}", status_code=status.HTTP_204_NO_CONTENT
+    )
     async def delete_contact(account_id: AccountId, user_id: ZaloId) -> Response:
         """Only the address-book row; deleting one that is not there is not an error."""
         await service.contacts.delete(account_id, user_id)
@@ -296,6 +409,30 @@ def directory_routes(service: ZaloService) -> APIRouter:
     async def list_groups(account_id: AccountFilter = None) -> list[GroupOut]:
         return await service.groups.list(account_id)
 
+    @router.get("/accounts/{account_id}/groups")
+    async def discover_groups(
+        account_id: AccountId, offset: int = Query(default=0, ge=0, le=10000)
+    ):
+        try:
+            result = await running_api(account_id).discover_groups(offset)
+        except ZaloBridgeError:
+            raise HTTPException(
+                503, "Không tải được danh sách nhóm. Kiểm tra kết nối tài khoản."
+            ) from None
+        # Project only metadata, even if a future bridge accidentally adds extra fields.
+        return {
+            "groups": [
+                {
+                    "thread_id": str(g.get("thread_id", "")),
+                    "name": str(g.get("name", ""))[:300],
+                }
+                for g in result.get("groups", [])
+                if isinstance(g, dict)
+                and ZALO_ID_RULE.fullmatch(str(g.get("thread_id", "")))
+            ][:50],
+            "has_more": bool(result.get("has_more")),
+        }
+
     return router
 
 
@@ -304,8 +441,12 @@ def _bridge_client(service: ZaloService) -> BridgeClient:
     if client is not None:
         return client
     if not service.bridge.installed():
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cài cầu nối Zalo cá nhân trước (mục Cầu nối)")
-    raise HTTPException(status.HTTP_409_CONFLICT, "Cầu nối Zalo đang khởi động - thử lại sau vài giây")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Cài cầu nối Zalo cá nhân trước (mục Cầu nối)"
+        )
+    raise HTTPException(
+        status.HTTP_409_CONFLICT, "Cầu nối Zalo đang khởi động - thử lại sau vài giây"
+    )
 
 
 def _qr_out(found: BridgeQrStatus) -> QrLoginStatus:
@@ -322,7 +463,9 @@ def _qr_out(found: BridgeQrStatus) -> QrLoginStatus:
     }
     detail = "Đã từ chối trên điện thoại" if found.state == "declined" else found.error
     return QrLoginStatus(
-        state=states.get(found.state, QrLoginState.ERROR), qr_png_base64=found.qr_png_base64, detail=detail
+        state=states.get(found.state, QrLoginState.ERROR),
+        qr_png_base64=found.qr_png_base64,
+        detail=detail,
     )
 
 
@@ -342,9 +485,13 @@ def hook_routes(service: ZaloService) -> APIRouter:
             payload = json.loads(await request.body())
             if not isinstance(payload, dict):
                 raise TypeError("not an object")
-            update = ZaloBotUpdate.model_validate(unwrap_webhook_payload(cast(dict[str, Any], payload)))
+            update = ZaloBotUpdate.model_validate(
+                unwrap_webhook_payload(cast(dict[str, Any], payload))
+            )
         except (ValueError, TypeError, ValidationError) as err:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nội dung webhook không hợp lệ") from err
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Nội dung webhook không hợp lệ"
+            ) from err
         await channel.handle(update)
         return {"ok": True}
 
@@ -359,9 +506,13 @@ def hook_routes(service: ZaloService) -> APIRouter:
         try:
             payload = json.loads(body)
         except ValueError as err:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nội dung sự kiện không hợp lệ") from err
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Nội dung sự kiện không hợp lệ"
+            ) from err
         if not isinstance(payload, dict):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nội dung sự kiện không hợp lệ")
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Nội dung sự kiện không hợp lệ"
+            )
         await service.bridge_event(account_id, cast(dict[str, Any], payload))
         return {"ok": True}
 

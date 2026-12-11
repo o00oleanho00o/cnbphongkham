@@ -29,3 +29,15 @@ Latest full suite **57/57 PASS, 34.987s**, strict connector **5/5 PASS**, Ruff F
 
 Atomic task này không có migration. Next: commitments browser UAT còn pending, rồi case engine integration và scheduler/private digest theo kế hoạch gốc. Không dùng trạng thái account connected làm bằng chứng live message ingest/delivery. Lease owner `zalo-integration-2010`; xem JSON hiện hành trước nhận lock. Các checkpoint trên là lịch sử, phần này là trạng thái mới nhất. Tài liệu vận hành: `pema-agent/infra/cnb-assistant/README.md`.
 
+
+## Đang triển khai 11/12/2026 21:10 — Duyệt nhóm và trả lời
+User đã kết nối nick và phản hồi group policy khó dùng. Commit 5f1608d8 đã hoàn tất onboarding. Đang bổ sung discovery tên nhóm có phân trang, form project + off/listen/reply một lần Lưu & áp dụng, migration 0007/public note + reply queue. Reply chỉ khi @, model chỉ chọn dòng owner duyệt cho cả nhóm; không dùng private KB/tools/history. Worker recheck revoke/expiry trước send, connector immediate one-part dedupe/unknown không retry. Main chưa apply 0007 và chưa tự bật quyền nhóm nào. Mốc test giữa chừng 62/62 PASS; bổ sung connector dedupe/routing test, full rerun/build/UAT pending. Không được claim live trả lời đã pass.
+
+## Latest handoff — 11/12/2026 21:23
+
+Hoàn tất nhóm UI và bounded reply tại `http://192.168.100.188:8091/ui/web/#/p/cnb_assistant/zalo-groups`. Main có 0007 applied một lần, assistant/postgres/zalo healthy; account giữ phiên qua recreate. Đọc metadata live thành công 7 nhóm; không owner policy write hoặc outbound nhóm thật bằng agent. Chỉ bật khi owner tự chọn mode + note công bố + consent + expiry. Đây là trả lời từ public note được duyệt, chưa phải tự do private Second Brain/DM/file. Không mở generic dispatcher.
+
+**64/64 PASS, 42.924s**, strict **5/5 PASS**, bridge tsc, Ruff F/I, full Docker/UI build pass. Synthetic browser kiểm chứng configure/sync, signed ingress → persisted queue → real job → connector direct route với fake provider → UI provider_sent, tắt group và API readback revision 2. Năm viewport pass, console errors empty, fixture stack+volumes/network removed. Live response/model/delivery/outage recovery còn NOT RUN. Chi tiết/giới hạn tại README và TEST_REPORT/ADR-006.
+
+Commit onboarding `5f1608d8` đã có local; group slice sẽ commit riêng sau checkpoint này. Giữ secrets/real account/names/IDs ngoài Git, không reset package-pormpt-no-commit. Migration 0007 không được chạy lại. Không tự bật nhóm, gửi tin hay retry unknown khi resume. Next atomic: commitments browser UAT rồi case integration/private digest; tổng release vẫn partial.
+

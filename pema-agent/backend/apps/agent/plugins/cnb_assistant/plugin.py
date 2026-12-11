@@ -88,6 +88,20 @@ class CnbPlugin:
             source_at=source_at,
             require_listen=True,
         )
+        if isinstance(message, InboundMessage) and is_group:
+            async with self.db.engine.begin() as conn:
+                await conn.execute(
+                    text("""INSERT INTO agent_rt.cnb_group_reply(tenant_id,agent,event_id,conversation_revision)
+                  SELECT :tenant,:agent,:event,c.revision FROM agent_rt.cnb_conversation c
+                  WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.id=:id AND c.listen AND c.respond
+                  AND c.share_expires_at>now() ON CONFLICT DO NOTHING"""),
+                    {
+                        "tenant": self.tenant,
+                        "agent": self.agent,
+                        "event": result["event_id"],
+                        "id": str(row["id"]),
+                    },
+                )
         return {"accepted": True, **result}
 
     async def dashboard(self, actor: ActorContext) -> dict[str, Any]:
@@ -337,7 +351,7 @@ class CnbPlugin:
     async def conversations(self, actor: ActorContext) -> list[dict[str, Any]]:
         actor.require_owner()
         return await self._all(
-            """SELECT id,project_id,channel,thread_id,is_group,title,listen,respond,revision,approved_at
+            """SELECT id,project_id,channel,thread_id,is_group,title,listen,respond,revision,approved_at,reply_note,share_expires_at
           FROM agent_rt.cnb_conversation WHERE tenant_id=:tenant AND agent=:agent ORDER BY title,thread_id""",
             {},
         )
@@ -413,7 +427,7 @@ class CnbPlugin:
             if values.get("listen") and (current["status"] != "active" or current["retention_days"] is None):
                 raise CnbError(422, "Cần project active và retention policy trước khi lắng nghe.")
             result = await conn.execute(
-                text("""UPDATE agent_rt.cnb_conversation SET title=:title,listen=:listen,
+                text("""UPDATE agent_rt.cnb_conversation SET title=:title,listen=:listen,respond=false,
                   revision=revision+1,approved_by=:by,approved_at=now()
                   WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND revision=:revision"""),
                 {
@@ -440,7 +454,7 @@ class CnbPlugin:
         """Capture allowlists derive only from explicitly approved mappings with a retention policy."""
         actor.require_owner()
         rows = await self._all(
-            """SELECT c.thread_id,c.is_group FROM agent_rt.cnb_conversation c
+            """SELECT c.thread_id,c.is_group,c.respond,c.share_expires_at FROM agent_rt.cnb_conversation c
             JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
             WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.channel=:channel AND c.listen
             AND p.status='active' AND p.retention_days IS NOT NULL""",
@@ -449,8 +463,27 @@ class CnbPlugin:
         return {
             "listen_group_ids": sorted({r["thread_id"] for r in rows if r["is_group"]}),
             "listen_user_ids": sorted({r["thread_id"] for r in rows if not r["is_group"]}),
-            "respond_to_groups": False,
-            "group_allowlist": {"mode": "list", "group_ids": []},
+            "respond_to_groups": any(
+                r["is_group"]
+                and r["respond"]
+                and r["share_expires_at"]
+                and r["share_expires_at"] > datetime.now(UTC)
+                for r in rows
+            ),
+            "group_require_mention": True,
+            "group_allowlist": {
+                "mode": "list",
+                "group_ids": sorted(
+                    {
+                        r["thread_id"]
+                        for r in rows
+                        if r["is_group"]
+                        and r["respond"]
+                        and r["share_expires_at"]
+                        and r["share_expires_at"] > datetime.now(UTC)
+                    }
+                ),
+            },
             "allowlist": {"mode": "list", "user_ids": []},
             "auto_accept_friends": False,
             "auto_react_enabled": False,

@@ -192,3 +192,60 @@ class ZaloLifecycle(unittest.IsolatedAsyncioTestCase):
         )
         self.bridge.get_qr_login.return_value = BridgeQrStatus(state="declined")
         self.assertEqual((await self.client.get("/connector/accounts/synthetic/qr")).json()["state"], "error")
+
+    async def test_group_discovery_strips_roster_and_direct_reply_dedupes(self):
+        await self.client.post("/connector/accounts", json={"id": "synthetic", "label": "Synthetic"})
+        await self.connector.state.service.bridge_event(
+            "synthetic", {"type": "credential_updated", "credential": {"synthetic": "test-only"}}
+        )
+        await self.connector.state.service._start_pending()
+        channel = self.connector.state.service.personal_channel("synthetic")
+        channel._api.discover_groups = AsyncMock(
+            return_value={
+                "groups": [
+                    {"thread_id": "g1", "name": "Synthetic group", "members": ["secret"], "phone": "secret"}
+                ],
+                "has_more": False,
+            }
+        )
+        found = await self.client.get("/connector/accounts/synthetic/groups")
+        self.assertEqual(found.status_code, 200, found.text)
+        self.assertEqual(found.json()["groups"], [{"thread_id": "g1", "name": "Synthetic group"}])
+        self.assertNotIn("secret", found.text)
+        body = {"delivery_id": "cnb-" + "a" * 64, "thread_id": "g1", "text": "Approved public fact"}
+        channel.send = AsyncMock()
+        with self.assertRaises(Exception):
+            await self.admin.call(self.owner, "POST", "/accounts/synthetic/scoped-reply", body)
+        channel.send.assert_not_awaited()
+        await self.admin.call(
+            self.owner,
+            "PATCH",
+            "/accounts/synthetic",
+            {
+                "listen_group_ids": ["g1"],
+                "respond_to_groups": True,
+                "group_allowlist": {"mode": "list", "group_ids": ["g1"]},
+            },
+        )
+        for _ in range(2):
+            self.assertEqual(
+                (await self.admin.call(self.owner, "POST", "/accounts/synthetic/scoped-reply", body))[
+                    "status"
+                ],
+                "provider_sent",
+            )
+        channel.send.assert_awaited_once()
+        sent = channel.send.await_args.args[0]
+        self.assertEqual(sent.conversation_id, "g1")
+        self.assertEqual(sent.metadata["thread_type"], "group")
+        self.assertEqual(sent.text, "Approved public fact")
+        channel.send.side_effect = TimeoutError()
+        unknown = {**body, "delivery_id": "cnb-" + "b" * 64}
+        for _ in range(2):
+            self.assertEqual(
+                (await self.admin.call(self.owner, "POST", "/accounts/synthetic/scoped-reply", unknown))[
+                    "status"
+                ],
+                "unknown",
+            )
+        self.assertEqual(channel.send.await_count, 2)

@@ -20,6 +20,12 @@ default = false
 dir = "migrations"
 prefix = "cnb_"
 
+[user_config.group_replies_enabled]
+type = "boolean"
+title = "Group replies from owner-approved lines"
+description = "Mention-only replies, explicit per-group publication, bounded model selection and send."
+default = false
+
 [ui]
 dir = "ui/dist"
 entry = "client.js"

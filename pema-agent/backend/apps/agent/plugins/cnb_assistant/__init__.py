@@ -5,6 +5,7 @@ from __future__ import annotations
 from agent_app.plugins import PluginContext
 
 from .connector_auth import ConnectorAdmin, public_routes
+from .group_replies import GroupReplies
 from .plugin import CnbPlugin
 from .processing import ProcessingService
 from .routes import routes
@@ -17,3 +18,5 @@ def register(ctx: PluginContext) -> None:
     ctx.register_routes(public_routes(ConnectorAdmin(ctx)), kind="hooks")
     if ctx.config.get("background_intake_enabled", False):
         ctx.register_job("intake", ProcessingService(plugin).run)
+    if ctx.config.get("group_replies_enabled", False):
+        ctx.register_job("group-replies", GroupReplies(plugin).run)

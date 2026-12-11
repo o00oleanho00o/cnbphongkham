@@ -8,7 +8,7 @@ import {PeoplePage} from "./people-page";
 import {ChatPage} from "./chat-page";
 import {InboxPage} from "./inbox-page";
 import {ReportsPage} from "./reports-page";
-import {ChannelsPage} from "./channels-page";
+import {ZaloGroupsPage} from "./zalo-groups";
 import {ZaloPage} from "./zalo-accounts";
 import {ActivityPage} from "./activity-page";
 
@@ -56,7 +56,7 @@ export function CnbPage() {
     {active&&tab==="memory"&&<MemoryPage key={active.id} project={active} onChanged={load}/>}
     {active&&tab==="work"&&<WorkPage key={active.id} project={active} onChanged={load}/>}
     {active&&tab==="reports"&&<ReportsPage key={active.id} project={active}/>}
-    {active&&tab==="channels"&&<ChannelsPage key={active.id} project={active}/>}
+    {tab==="channels"&&<ZaloGroupsPage initialProject={active?.id}/>}
     {active&&tab==="activity"&&<ActivityPage key={active.id} project={active} onChanged={load}/>}
   </div>;
 }

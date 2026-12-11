@@ -15,6 +15,7 @@ from .chat import OwnerChat
 from .commitments import CommitmentService
 from .connector_auth import ConnectorAdmin
 from .domain import TRANSITIONS, CnbError
+from .group_channels import GroupChannels
 from .intake import IntakeService
 from .memory import MemoryService
 from .people import PeopleService
@@ -171,6 +172,16 @@ class ConnectorAccountBody(Body):
 
 class ConnectorAccountChange(Body):
     enabled: bool
+
+
+class GroupPolicyBody(Body):
+    project_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=300)
+    mode: Literal["off", "listen", "reply"]
+    revision: int | None = Field(default=None, ge=1)
+    reply_note: str = Field(default="", max_length=8000)
+    confirm_sharing: bool = False
+    expires_days: int = Field(default=30, ge=1, le=90)
 
 
 def routes(plugin: CnbPlugin) -> APIRouter:
@@ -474,6 +485,47 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/connector/bridge")
     async def connector_bridge(request: Request):
         return await guarded(connector_admin.call(actor(request), "GET", "/bridge"))
+
+    @router.get("/connector/accounts/{account_id}/groups")
+    async def connector_groups(account_id: str, request: Request, offset: int = 0):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id) or not 0 <= offset <= 10000:
+            raise HTTPException(422, "Account/offset không hợp lệ.")
+        return await guarded(
+            connector_admin.call(actor(request), "GET", f"/accounts/{account_id}/groups?offset={offset}")
+        )
+
+    @router.get("/connector/replies")
+    async def connector_reply_activity(request: Request):
+        actor(request).require_owner()
+        return {
+            "replies": await plugin._all(
+                """SELECT c.title,r.status,r.created_at,r.finished_at
+          FROM agent_rt.cnb_group_reply r JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
+          JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+          WHERE r.tenant_id=:tenant AND r.agent=:agent ORDER BY r.created_at DESC LIMIT 20""",
+                {},
+            )
+        }
+
+    @router.put("/connector/accounts/{account_id}/groups/{thread_id}")
+    async def connector_group_policy(
+        account_id: str, thread_id: str, body: GroupPolicyBody, request: Request
+    ):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,100}", thread_id
+        ):
+            raise HTTPException(422, "Account/group không hợp lệ.")
+        service = GroupChannels(plugin)
+        result = await guarded(service.configure(actor(request), account_id, thread_id, body.model_dump()))
+        try:
+            await service.sync(actor(request), account_id)
+        except CnbError:
+            return {
+                **result,
+                "synced": False,
+                "detail": "Đã lưu quyền tại CNB; chưa đồng bộ được Zalo. Bấm Đồng bộ lại.",
+            }
+        return {**result, "synced": True}
 
     @router.post("/connector/accounts/{account_id}/qr")
     async def connector_qr_start(account_id: str, request: Request):

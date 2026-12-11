@@ -45,6 +45,13 @@
 .cnb-zalo-form input[type="checkbox"] { margin-top:4px; flex-shrink:0; }
 .cnb-account { padding:12px 0; border-top:1px solid #e6edf2; }
 .cnb-account .cnb-row { flex-wrap:wrap; }
+.cnb-group-row { border:1px solid #dce7ef; border-radius:10px; padding:16px; margin:12px 0; }
+.cnb-group-row summary { cursor:pointer; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:#0b4f94; }
+.cnb-group-row summary span { color:#536878; font-size:13px; }
+.cnb-group-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:12px; margin:16px 0; }
+.cnb-group-fields select { width:100%; }
+.cnb-page select { max-width:100%; min-width:0; }
+.cnb-group-row summary strong { overflow-wrap:anywhere; min-width:0; }
 .cnb-divider { height:1px; margin:20px 0; background:#e6edf2; }
 .cnb-page h3 { margin:0 0 10px; color:#083a6e; font-size:16px; }
 .cnb-page select { min-height:38px; border:1px solid #cbd8e3; border-radius:8px; padding:0 10px; background:white; font:inherit; }

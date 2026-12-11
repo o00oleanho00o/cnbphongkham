@@ -69,3 +69,15 @@ Kiểm thử mới: **57/57 PASS, 34.987s** toàn suite CNB với real connector
 
 Main :8091 được đọc qua owner Web và có một tài khoản đã lưu phiên/đang kết nối, 0 nhóm/DM được duyệt; agent không quét QR/đọc hội thoại/gửi tin. Đây là xác nhận account connection hiện tại; live reconnect, thu tin nhóm/DM, customer response/delivery vẫn chưa nghiệm thu. Không ghi ID/nick/QR/credential thật vào repo. R0.1–R0.3 chưa được nâng thành complete: commitments browser UAT, cases, scheduler/private digest và các release gates khác còn mở. Next: theo RESUME_PROMPT, ưu tiên phần chưa đạt ngoài Zalo login; không tự bật listen hoặc send.
 
+
+## Đang triển khai 11/12/2026 21:10 — Duyệt nhóm và trả lời
+User đã kết nối nick và phản hồi group policy khó dùng. Commit 5f1608d8 đã hoàn tất onboarding. Đang bổ sung discovery tên nhóm có phân trang, form project + off/listen/reply một lần Lưu & áp dụng, migration 0007/public note + reply queue. Reply chỉ khi @, model chỉ chọn dòng owner duyệt cho cả nhóm; không dùng private KB/tools/history. Worker recheck revoke/expiry trước send, connector immediate one-part dedupe/unknown không retry. Main chưa apply 0007 và chưa tự bật quyền nhóm nào. Mốc test giữa chừng 62/62 PASS; bổ sung connector dedupe/routing test, full rerun/build/UAT pending. Không được claim live trả lời đã pass.
+
+## Checkpoint 11/12/2026 21:23 — Nhóm Zalo & trả lời
+
+Đã deploy local slice nhóm: menu **Nhóm Zalo & trả lời**, danh sách nhóm thật có phân trang và tìm tên; chọn project và off/listen/reply, một lần **Lưu & áp dụng** ghi DB + đồng bộ connector. Mode reply cần note owner công bố cho cả nhóm + consent + expiry. Model chỉ chọn dòng đã công bố, không private KB/tools/session. Observed-only không enqueue reply, @ inbound mới queue. Recheck quyền sau inference, lock policy khi immediate send, dedupe/no blind retry, flood cap 15s/nhóm, expiry pending 3 phút. UI có kết quả gửi gần đây, unknown không giả là sent/read. DM replies còn tắt.
+
+Final suite **64/64 PASS, 42.924s**, strict connector **5/5 PASS**, bridge TypeScript typecheck, Ruff F/I và full assistant/connector builds exit 0. Synthetic browser :8092 đã save reply policy+sync, chạy signed ingress → real CNB worker → real connector route → fake provider success, UI thấy provider_sent; sau off/save, API readback listen=false/respond=false/revision=2. Form expanded qua 5 viewports không tràn; console errors trống. Fixture đã teardown cả 4 containers/3 volumes/network.
+
+Main runner chỉ apply mới **0007_group_reply.sql**, không chạy lại migration cũ. Assistant/Zalo recreated giữ volumes/phiên; cả ba services healthy, LAN health OK. Web thật tải được **7 tên nhóm**, không lưu tên/ID thật vào repo và không bật policy/gửi tin nhóm thật. Live response/model/provider delivery chưa chạy, cần owner tự chọn nhóm/note/quyền rồi @ trong nhóm thử. Main account connected sau recreate là bằng chứng reconnect local, không chứng minh recovery sau outage/history. R0.1–R0.3 vẫn partial vì các gate còn lại, không đánh dấu cả project complete. Next: commitments browser UAT, case engine/scheduler/private digest theo kế hoạch gốc.
+

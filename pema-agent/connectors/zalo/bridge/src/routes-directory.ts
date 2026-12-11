@@ -105,5 +105,21 @@ export function directoryRoutes(deps: AppDeps): Hono<AppEnv> {
     }
   });
 
+  // Explicit operator discovery: IDs/names only. No history or member roster leaves the bridge.
+  app.get("/accounts/:id/groups", async (c) => {
+    const resolved = resolveApi(c.req.param("id"));
+    if ("response" in resolved) return resolved.response;
+    const offset = Number(c.req.query("offset") || "0");
+    if (!Number.isInteger(offset) || offset < 0 || offset > 10000) return fail("bad_request", "invalid offset");
+    try {
+      const all = await resolved.api.getAllGroups();
+      const ids = Object.keys(all.gridVerMap).sort().slice(offset, offset + 50);
+      const names: Record<string,{name?:string}> = ids.length ? (await resolved.api.getGroupInfo(ids)).gridInfoMap : {};
+      return ok({groups: ids.map(id => ({thread_id: id, name: names[id]?.name || id})), has_more: Object.keys(all.gridVerMap).length > offset + 50});
+    } catch (err) {
+      return failFromThrown(err);
+    }
+  });
+
   return app;
 }
