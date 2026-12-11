@@ -26,6 +26,7 @@ from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
 from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.tests.project_brief_cases import ProjectBriefCases
+from cnb_assistant.tests.publication_cases import PublicationCases
 from cnb_assistant.tests.reminder_cases import ReminderCases
 from cnb_assistant.tests.report_cases import ReportCases
 from cnb_assistant.work import WorkService
@@ -41,7 +42,12 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
-    OwnerDMCases, ReminderCases, ProjectBriefCases, ReportCases, unittest.IsolatedAsyncioTestCase
+    PublicationCases,
+    OwnerDMCases,
+    ReminderCases,
+    ProjectBriefCases,
+    ReportCases,
+    unittest.IsolatedAsyncioTestCase,
 ):
     @classmethod
     def setUpClass(cls) -> None:

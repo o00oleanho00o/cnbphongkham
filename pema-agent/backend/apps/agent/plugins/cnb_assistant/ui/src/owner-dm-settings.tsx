@@ -18,7 +18,7 @@ export function OwnerDMSettings(){
  }catch(err){setError(messageOf(err));}finally{setBusy('');}};
  return <ui.Card title="Chat riêng Zalo với bạn">
   <p>Chỉ nick chủ đã xác minh được bật ở đây. Khi bật, trợ lý có thể đọc tin bạn gửi riêng, dùng hồ sơ của bạn và tra cứu tài liệu/công việc của các dự án trong workspace để trả lời đúng chat riêng này.</p>
-  <p className="cnb-muted">Yêu cầu “nhắc lên nhóm” hiện cần mở đúng nhóm rồi @ trợ lý. “Lên lịch…” lưu việc nội bộ ở Cá nhân · chủ workspace. Để được nhắc đúng giờ, dùng Lịch & nhắc hẹn hoặc nói “nhắc tôi…” và xem xác nhận đặt nhắc trong tin phản hồi.</p>
+  <p className="cnb-muted">Yêu cầu “Nhắc lên nhóm [tên nhóm]: [nội dung]” tạo bản nháp; mở <a href="#/p/cnb_assistant/publications">Gửi lên nhóm</a> để kiểm tra đích/nội dung và duyệt một lần. “Lên lịch…” lưu việc nội bộ ở Cá nhân · chủ workspace. Để được nhắc đúng giờ, dùng Lịch & nhắc hẹn hoặc nói “nhắc tôi…” và xem xác nhận đặt nhắc trong tin phản hồi.</p>
   {error&&<div role="alert"><ui.Notice tone="danger">{error}</ui.Notice></div>}
   {notice&&<div role="status"><ui.Notice>{notice}</ui.Notice></div>}
   {rows===null?<p role="status">Đang tải quyền chat riêng…</p>:rows.length===0?<p>Chưa có nick chủ đã xác minh. Chọn nick ở Con người trước.</p>:rows.map(row=><section className="cnb-section space-y-3" key={row.id}>

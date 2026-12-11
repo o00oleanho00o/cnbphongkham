@@ -227,10 +227,11 @@ class GroupReplies:
                 return {"status": "canceled"}
             recent = (
                 await conn.execute(
-                    text("""SELECT max(r.finished_at) FROM agent_rt.cnb_group_reply r JOIN agent_rt.cnb_event e
+                    text("""SELECT max(finished_at) FROM (SELECT r.finished_at FROM agent_rt.cnb_group_reply r JOIN agent_rt.cnb_event e
               ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
-              AND r.status IN ('provider_sent','unknown')"""),
+              AND r.status IN ('provider_sent','unknown') UNION ALL SELECT finished_at FROM agent_rt.cnb_publication
+              WHERE tenant_id=:tenant AND agent=:agent AND conversation_id=:id AND status IN ('provider_sent','unknown')) recent"""),
                     {**self.scope, "id": row["conversation_id"]},
                 )
             ).scalar_one()

@@ -27,6 +27,7 @@ from .people import PeopleService
 from .plugin import CnbPlugin
 from .processing import ProcessingService
 from .project_briefs import ProjectBriefs
+from .publications import Publications
 from .reminders import ReminderService
 from .reports import ReportService
 from .work import WorkService
@@ -178,6 +179,27 @@ class ReportBody(Body):
     refresh: bool = False
 
 
+class PublicationBody(Body):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    public_text: str = Field(min_length=1, max_length=1000)
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class PublicationEdit(Body):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    public_text: str = Field(min_length=1, max_length=1000)
+    revision: int = Field(ge=1)
+
+
+class PublicationVersion(Body):
+    revision: int = Field(ge=1)
+
+
+class PublicationApproval(PublicationVersion):
+    review_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm_all_members: bool
+
+
 class PersonBody(Body):
     name: str = Field(min_length=1, max_length=200)
     aliases: str = Field(default="", max_length=500)
@@ -254,6 +276,36 @@ class ReminderCancel(Body):
 
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
+    publications = Publications(plugin)
+
+    @router.get("/publications/targets")
+    async def publication_targets(request: Request):
+        return {"targets": await guarded(publications.targets(actor(request)))}
+
+    @router.get("/publications")
+    async def publication_list(request: Request, page: int = 0):
+        return await guarded(publications.list(actor(request), page))
+
+    @router.post("/publications", status_code=201)
+    async def publication_create(body: PublicationBody, request: Request):
+        return await guarded(publications.create(actor(request), body.model_dump()))
+
+    @router.patch("/publications/{publication_id}")
+    async def publication_edit(publication_id: str, body: PublicationEdit, request: Request):
+        return await guarded(publications.edit(actor(request), publication_id, body.model_dump()))
+
+    @router.post("/publications/{publication_id}/preview")
+    async def publication_preview(publication_id: str, body: PublicationVersion, request: Request):
+        return await guarded(publications.preview(actor(request), publication_id, body.revision))
+
+    @router.post("/publications/{publication_id}/approve")
+    async def publication_approve(publication_id: str, body: PublicationApproval, request: Request):
+        return await guarded(publications.approve(actor(request), publication_id, body.model_dump()))
+
+    @router.post("/publications/{publication_id}/cancel")
+    async def publication_cancel(publication_id: str, body: PublicationVersion, request: Request):
+        return await guarded(publications.cancel(actor(request), publication_id, body.revision))
+
     memory = MemoryService(plugin)
     work_service = WorkService(plugin)
     commitments = CommitmentService(plugin)
@@ -476,7 +528,9 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.post("/projects/{project_id}/reports", status_code=201)
     async def make_report(project_id: str, body: ReportBody, request: Request):
-        return await guarded(report_service.generate(actor(request, project_id), project_id, **body.model_dump()))
+        return await guarded(
+            report_service.generate(actor(request, project_id), project_id, **body.model_dump())
+        )
 
     @router.get("/projects/{project_id}/reports")
     async def reports(project_id: str, request: Request, page: int = 0):

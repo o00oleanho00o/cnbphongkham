@@ -29,7 +29,7 @@ Checkpoint 12/12/2026 00:00, branch `feat/cnb-assistant`, baseline `c8ca23bd`. �
 | Z11 | Service dừng qua giờ nhắc | Grace window rõ; quá cũ expired/đưa Web review, không gửi một loạt tin cũ | 15phút grace/expired API PASS; restart timer synthetic PASS |
 | Z12 | Grant DM hết hạn/UID thu hồi trước giờ nhắc | Không gửi; Web hiện blocked và lý do; không tự grant lại | Reminder recheck/access revision PASS |
 | Z13 | Owner group: “Nhắc mọi người mai9h họp” | Thông báo ngay từ nội dung vừa công khai, không phải hẹn gửi ngày mai | Live AgentTest PASS |
-| Z14 | Owner DM: “Nhắc lên nhóm AgentTest mai9h họp” | Chọn nhóm server-side, preview/audience approval trước send; không giả đã gửi khi thiếu workflow | Hiện chỉ hướng dẫn mở nhóm; ưu tiên4 |
+| Z14 | Owner DM: “Nhắc lên nhóm AgentTest mai9h họp” | Chỉ tạo draft từ tin hiện tại; chủ chọn/kiểm tra đúng account/groupID/text trên Web rồi xác nhận một lần. Chưa duyệt thì chưa gửi | API + browser1920/5viewport + signed callback→real worker→fake GROUP provider PASS; live Zalo chưa UAT |
 | Z15 | Owner group: “Ngày mai8h nhắc mọi người…” | Phân biệt lịch gửi tương lai; chỉ tạo khi có scheduler + group grant, chưa có thì nói rõ | Hiện từ chối scheduled group send đúng; còn thiếu chức năng |
 | Z16 | Owner DM: “Dự án Pema thế nào?” | Tìm đúng dự án, công việc/nguồn/cam kết; phân biệt tình hình hiện tại và ghi chép cũ | Canonical brief API + synthetic tool/worker PASS; live riêng còn cần consent/UAT |
 | Z17 | Owner: “So sánh Pema và dự án B” | Mỗi cột đúng project, tiêu chí cùng loại; không tự gọi mọi dự án là trễ | API/Reports browser + signed DM→worker→fake SSE→USER route PASS; live model/Zalo comparison chưa UAT |

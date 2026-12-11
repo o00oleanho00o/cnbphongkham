@@ -23,7 +23,7 @@ Connector riêng có `STRICT_ADMISSION=true`. Web có menu **Tài khoản Zalo**
 
 Trong CNB, tạo project có retention policy rồi chọn Channels. Map bằng đúng account ID và thread ID; kênh thực tế là `zalo-<account-id>`. Mapping mới luôn giữ listen tắt. Owner duyệt listen trên mapping, sau đó dùng “Đồng bộ listen đã duyệt” ở tài khoản để gửi allowlist do server tính sang connector. Pause chặn tiếp nhận CNB ngay; cần đồng bộ lại để dừng capture tại connector. Project archived hoặc thiếu retention sẽ không được capture/derive work.
 
-Con người cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Chỉ một hồ sơ chủ toàn workspace; xác minh nick không tự bật chat riêng. Báo cáo lưu riêng theo dự án/kỳ, tự vô hiệu hóa khi dữ liệu thay đổi và “Tạo lại” tăng phiên bản. Nhắc hẹn riêng và chat riêng cần quyền tương ứng; gửi từ chat riêng sang nhóm/nhân viên và báo cáo định kỳ tự động còn chưa có.
+Con người cho phép liên kết UID theo provider/account/person và thu hồi bằng revision. Chỉ một hồ sơ chủ toàn workspace; xác minh nick không tự bật chat riêng. Báo cáo lưu riêng theo dự án/kỳ, tự vô hiệu hóa khi dữ liệu thay đổi và “Tạo lại” tăng phiên bản. Nhắc hẹn riêng và chat riêng cần quyền tương ứng; thông báo nhóm cần chủ duyệt từng bản trên Web. Gửi riêng cho nhân viên và báo cáo định kỳ tự động còn chưa có.
 
 Để bật dịch vụ Zalo sau khi assistant chạy:
 
@@ -124,3 +124,15 @@ Trong AI Chat, nói `Tạo báo cáo tuần này cho dự án đang mở`. Khi �
 Báo cáo tạo từ tin riêng Zalo xóa theo thời hạn lưu tin gốc. Đọc trên Web không đổi thời hạn; **Tạo lại với dữ liệu hiện tại** trên Web giữ bản độc lập. Bản Web độc lập không trở thành phụ thuộc tin DM khi hỏi lại. Xóa nguồn gốc/công việc vẫn vô hiệu hóa bản báo cáo và ẩn câu trả lời dẫn xuất; không khôi phục nội dung đã xóa. Bản cũ hết hiệu lực hoặc khác phiên bản sẽ yêu cầu tạo/mở bản mới. Có cache5phút; nút Tạo lại luôn tính lại.
 
 Sau build, chạy migration runner rồi recreate assistant, giữ volumes/phiên. Runner chỉ thêm0015 sau0014. `report_generation_enabled` mặc định tắt ở plugin tổng quát, bật ở dedicated CNB profile; giới hạn tạo bản riêng từ yêu cầu rõ, không cho tool gửi ra ngoài.
+
+### Nhờ trợ lý gửi lên nhóm từ chat riêng (migration0016)
+
+Trong chat Zalo riêng đã bật quyền, nói `Nhắc lên nhóm AgentTest: Ngày mai 9h họp, mọi người nhớ chuẩn bị.` Trợ lý chỉ lưu bản nháp nguyên văn, trả lời **chưa gửi lên nhóm**. Sau đó mở **Gửi lên nhóm** ở menu Web (không cần chọn dự án) → **Sửa & xem trước**. Nếu tên nhóm trùng hoặc chưa rõ, bạn chọn lại nhóm trong danh sách. Danh sách chỉ có nhóm đã bật tiếp nhận + trả lời, project active và còn quyền chia sẻ; cần cấu hình trước ở Nhóm Zalo & trả lời.
+
+Kiểm tra tài khoản trợ lý, tên/mã nhóm, dự án và nội dung chính xác; sửa nếu cần. Tick đồng ý chia sẻ cho mọi thành viên nhóm rồi **Xác nhận & xếp gửi một lần**. Sửa nội dung hoặc đích sẽ bỏ xác nhận cũ và cần xem/duyệt lại. Có thể soạn bản Web trực tiếp bằng **Lưu nháp & xem bản gửi**. Lưu nháp hoặc xác nhận tri thức không tự gửi tin.
+
+Theo dõi trạng thái trong cùng màn: bản nháp, chờ gửi, đang gửi, Zalo đã nhận, chưa rõ, hủy hoặc hết hạn. Chờ gửi có thể hủy; tin đã gửi không thu hồi bằng nút Hủy. Kết quả chưa rõ cần kiểm tra trên Zalo trước khi tạo bản mới; hệ thống không tự gửi lại. Trạng thái Zalo đã nhận không xác nhận mọi thành viên đã nhận/đọc. Bộ gửi lỗi/chưa có heartbeat mới thì chưa xếp gửi; bản nháp vẫn giữ để kiểm tra.
+
+Bản xem trước có hiệu lực15phút, nháp cần duyệt trong24giờ, bản đã duyệt chỉ chờ tối đa2phút và cùng nhóm cách nhau ít nhất15giây. Chưa đặt lịch gửi nhóm tương lai. Thu hồi/đổi nhóm, quyền DM, dự án hoặc hết hạn sẽ chặn pending. Bản từ DM theo thời hạn lưu tin gốc và dự án; bản Web theo dự án. Đây là thông báo nguyên văn một lần; chưa có tự chọn tài liệu riêng để công bố, gửi file, nhắn riêng nhân viên hoặc hỏi người khác rồi báo chủ.
+
+Nâng cấp bằng build → migration runner chỉ thêm0016 → recreate assistant, giữ phiên/volumes. `publications_enabled` mặc địnhfalse ở plugin tổng quát, true ở dedicated profile. Không cần thay connector image: dùng scoped GROUP route hiện có cùng auth, allowlist và durable dedupe.

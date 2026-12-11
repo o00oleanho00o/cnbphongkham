@@ -147,3 +147,7 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-report-metrics > div { padding:12px;border:1px solid #dce7ef;border-radius:10px;background:#f6f9fc;min-width:0; }
 .cnb-report-metrics dt { font-size:13px; }
 .cnb-report-metrics dd { margin:8px 0 0;font-size:24px;font-weight:700; }
+.cnb-publication-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.cnb-publication-destination{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;margin:16px 0}
+.cnb-publication-destination dt{font-size:.85rem;color:var(--text-muted,#64748b)}
+.cnb-publication-destination dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}

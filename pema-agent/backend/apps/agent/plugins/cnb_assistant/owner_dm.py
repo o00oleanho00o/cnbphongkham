@@ -15,6 +15,8 @@ from .domain import ActorContext, CnbError
 from .owner_access import OwnerAccess
 from .owner_commands import ANNOUNCE, COMMAND, NAMED_ANNOUNCE, OwnerCommands
 from .project_briefs import ProjectBriefs
+from .publication_intents import publication_request
+from .publications import Publications
 from .report_intents import report_request
 from .reports import ReportService
 
@@ -87,15 +89,22 @@ class OwnerDM:
         project_refs = []
         report_refs = []
         command = bool(COMMAND.search(row["body"]))
-        announce = bool(ANNOUNCE.search(row["body"]) or NAMED_ANNOUNCE.search(row["body"]))
+        announce = bool(
+            ANNOUNCE.search(row["body"])
+            or NAMED_ANNOUNCE.search(row["body"])
+            or publication_request(row["body"])
+        )
+        publication_draft_id = None
         if announce:
             answer = "Để thông báo ngay trong nhóm, bạn mở đúng nhóm rồi @ mình và ghi “nhắc mọi người …”. Mình chưa gửi sang nhóm nào từ chat riêng này."
+            if Publications(self.plugin).enabled():
+                answer = "Bạn muốn gửi lên nhóm nào và nội dung gì? Ghi “Nhắc lên nhóm [tên nhóm]: [nội dung]” để tạo bản nháp, rồi duyệt trên Web → Gửi lên nhóm. Mình chưa gửi tin lên nhóm."
         elif not command:
             history = await self.plugin._all(
                 """SELECT e.body question,r.prepared_text answer,r.citations,r.project_refs,r.report_refs FROM agent_rt.cnb_owner_dm_reply r
               JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
-              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked
+              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked AND r.publication_draft_id IS NULL
               ORDER BY r.created_at DESC,r.event_id DESC LIMIT 8""",
                 {"id": row["conversation_id"], "revision": policy["revision"]},
             )
@@ -159,6 +168,10 @@ class OwnerDM:
             if not self.valid(row, current):
                 await self.cancel(conn, row["event_id"])
                 return {"status": "canceled"}
+            if announce and publication_request(row["body"]) and Publications(self.plugin).enabled():
+                draft = await Publications(self.plugin).draft_from_dm_on(conn, actor, row, current)
+                answer = draft.get("clarify") or draft["text"]
+                publication_draft_id = draft.get("id")
             try:
                 await ProjectBriefs(self.plugin).verify(actor, project_refs, conn=conn, lock=True)
                 await ReportService(self.plugin).verify_refs(actor, report_refs, conn=conn, lock=True)
@@ -173,7 +186,7 @@ class OwnerDM:
                         "\nViệc được lưu ở Cá nhân · chủ workspace; bạn chọn dự án khác trên Web nếu cần."
                     )
             await conn.execute(
-                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),scope_checked=true
+                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),publication_draft_id=:publication,scope_checked=true
               WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' AND prepared_text IS NULL"""),
                 {
                     **self.scope,
@@ -182,6 +195,7 @@ class OwnerDM:
                     "citations": json.dumps(citations, ensure_ascii=False),
                     "refs": json.dumps(project_refs),
                     "reports": json.dumps(report_refs, ensure_ascii=False),
+                    "publication": publication_draft_id,
                 },
             )
         return {"status": "prepared", "event_id": row["event_id"]}

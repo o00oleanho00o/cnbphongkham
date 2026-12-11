@@ -48,3 +48,9 @@ type = "boolean"
 title = "Explicit private report requests"
 description = "Creates a private Web copy only when the owner explicitly requests a report. No group or staff sending."
 default = false
+
+[user_config.publications_enabled]
+type = "boolean"
+title = "Owner-reviewed one-off group messages"
+description = "Private requests create drafts only. The owner must review exact destination, text and all-member audience on Web before each send."
+default = false
