@@ -77,6 +77,15 @@ class CnbPlugin:
             )
         if row is None or not row["listen"]:
             return {"accepted": False, "reason": "unmapped_or_disabled"}
+        if not is_group:
+            from .owner_access import OwnerAccess
+
+            managed = await self._all(
+                "SELECT conversation_id FROM agent_rt.cnb_owner_dm WHERE tenant_id=:tenant AND agent=:agent AND conversation_id=:id",
+                {"id": row["id"]},
+            )
+            if managed and (origin != "inbound" or not await OwnerAccess(self).active(row["id"], sender_id)):
+                return {"accepted": False, "reason": "owner_dm_not_authorized"}
         result = await self.persist_event(
             project_id=str(row["project_id"]),
             conversation_id=str(row["id"]),
@@ -100,6 +109,20 @@ class CnbPlugin:
                         "agent": self.agent,
                         "event": result["event_id"],
                         "id": str(row["id"]),
+                    },
+                )
+        elif isinstance(message, InboundMessage) and not is_group:
+            async with self.db.engine.begin() as conn:
+                await conn.execute(
+                    text("""INSERT INTO agent_rt.cnb_owner_dm_reply(tenant_id,agent,event_id,access_revision)
+                  SELECT :tenant,:agent,:event,a.revision FROM agent_rt.cnb_owner_dm a
+                  WHERE a.tenant_id=:tenant AND a.agent=:agent AND a.conversation_id=:id
+                  AND a.enabled AND a.expires_at>now() ON CONFLICT DO NOTHING"""),
+                    {
+                        "tenant": self.tenant,
+                        "agent": self.agent,
+                        "event": result["event_id"],
+                        "id": row["id"],
                     },
                 )
         return {"accepted": True, **result}
@@ -349,7 +372,12 @@ class CnbPlugin:
 
             await DocumentService(self).index_on(conn, project_id, source_id)
             await self._audit(conn, actor, "source.imported", "source", source_id)
-        return {"id": source_id, "duplicate": False, "content_hash": digest, "status": "private_reference_ready"}
+        return {
+            "id": source_id,
+            "duplicate": False,
+            "content_hash": digest,
+            "status": "private_reference_ready",
+        }
 
     async def conversations(self, actor: ActorContext) -> list[dict[str, Any]]:
         actor.require_owner()
@@ -457,15 +485,30 @@ class CnbPlugin:
         """Capture allowlists derive only from explicitly approved mappings with a retention policy."""
         actor.require_owner()
         rows = await self._all(
-            """SELECT c.thread_id,c.is_group,c.respond,c.share_expires_at FROM agent_rt.cnb_conversation c
+            """SELECT c.id,c.thread_id,c.is_group,c.respond,c.share_expires_at FROM agent_rt.cnb_conversation c
             JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
             WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.channel=:channel AND c.listen
             AND p.status='active' AND p.retention_days IS NOT NULL""",
             {"channel": "zalo-" + account_id},
         )
+        from .owner_access import OwnerAccess
+
+        private = []
+        permitted_users = []
+        for row in rows:
+            if not row["is_group"]:
+                managed = await self._all(
+                    "SELECT conversation_id FROM agent_rt.cnb_owner_dm WHERE tenant_id=:tenant AND agent=:agent AND conversation_id=:id",
+                    {"id": row["id"]},
+                )
+                effective = await OwnerAccess(self).active(row["id"], row["thread_id"])
+                if not managed or effective:
+                    permitted_users.append(row["thread_id"])
+                if effective:
+                    private.append(row["thread_id"])
         return {
             "listen_group_ids": sorted({r["thread_id"] for r in rows if r["is_group"]}),
-            "listen_user_ids": sorted({r["thread_id"] for r in rows if not r["is_group"]}),
+            "listen_user_ids": sorted(set(permitted_users)),
             "respond_to_groups": any(
                 r["is_group"]
                 and r["respond"]
@@ -487,7 +530,7 @@ class CnbPlugin:
                     }
                 ),
             },
-            "allowlist": {"mode": "list", "user_ids": []},
+            "allowlist": {"mode": "list", "user_ids": sorted(set(private))},
             "auto_accept_friends": False,
             "auto_react_enabled": False,
         }

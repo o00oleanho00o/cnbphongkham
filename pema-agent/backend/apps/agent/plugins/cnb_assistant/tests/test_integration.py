@@ -24,6 +24,7 @@ from cnb_assistant.plugin import CnbPlugin
 from cnb_assistant.processing import ProcessingService
 from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
+from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.work import WorkService
 from fastapi import FastAPI
 from psycopg import sql
@@ -36,7 +37,7 @@ from agentcore.channels import InboundMessage, ObservedMessage
 from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_call
 
 
-class Integration(unittest.IsolatedAsyncioTestCase):
+class Integration(OwnerDMCases,unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         base = make_url(os.environ["AGENT_MIGRATION_DATABASE_URL"])

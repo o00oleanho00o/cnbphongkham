@@ -30,3 +30,9 @@ default = false
 dir = "ui/dist"
 entry = "client.js"
 styles = ["ui.css"]
+
+[user_config.owner_dm_enabled]
+type = "boolean"
+title = "Private verified owner Zalo chat"
+description = "Requires separate Web consent per verified owner UID, retention and expiry. No group routing."
+default = false

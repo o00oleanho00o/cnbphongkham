@@ -35,3 +35,6 @@ PASS API + browser1920×1080: private source ready ngay sau upload, Vietnamese l
 
 ## Owner group commands
 API 89-test suite PASS; live AgentTest23:24–23:25 đã thấy thông báo synthetic và lưu lịch12/12/2026 09:00 với xác nhận chưa có nhắc tự động. Dedupe/restart/revoke/quoted-command guards kiểm tra bằng synthetic integration. Không gọi owner DM/scheduler complete.
+
+## Owner private DM
+API:103full/13focused/5strict PASS. Browser1920×1080: UID tải tự động→explicit consent→bật7ngày/lưu14ngày→reload vẫn đúng→tắt;5viewport no overflow. Synthetic signed callback→background worker→1task→1USER delivery qua connector route; duplicate callback giữ1task/1send. Revoke/expiry/source-delete/history/unknown/concurrent worker covered. Live DM còn chờ owner bật quyền và UAT; scheduler/DM-to-group chưa complete.

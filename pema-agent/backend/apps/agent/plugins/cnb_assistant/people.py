@@ -133,6 +133,9 @@ class PeopleService:
     async def revoke(self, actor: ActorContext, identity_id: str, revision: int) -> dict[str, Any]:
         actor.require_owner()
         async with self.plugin.db.engine.begin() as conn:
+            from .owner_access import OwnerAccess
+
+            await OwnerAccess(self.plugin).revoke_on(conn,identity_id)
             result = await conn.execute(
                 text("""DELETE FROM agent_rt.cnb_identity
               WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND revision=:revision"""),

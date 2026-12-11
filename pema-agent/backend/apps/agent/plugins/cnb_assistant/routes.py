@@ -20,6 +20,7 @@ from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
 from .intake import IntakeService
 from .memory import MemoryService
+from .owner_access import OwnerAccess
 from .owner_conversations import OwnerConversations
 from .people import PeopleService
 from .plugin import CnbPlugin
@@ -218,6 +219,14 @@ class AssistantProfileBody(Body):
     revision: int = Field(ge=0)
 
 
+class OwnerDMBody(Body):
+    enabled: bool
+    confirm_private_access: bool = False
+    expires_days: int = Field(default=30, ge=1, le=90)
+    retention_days: int = Field(default=30, ge=1, le=365)
+    revision: int = Field(ge=0)
+
+
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     memory = MemoryService(plugin)
@@ -265,6 +274,14 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/assistant-profile")
     async def assistant_profile(request: Request):
         return await guarded(AssistantProfile(plugin).get(actor(request)))
+
+    @router.get("/owner-dm")
+    async def owner_dm_policies(request: Request):
+        return await guarded(OwnerAccess(plugin).policies(actor(request)))
+
+    @router.put("/owner-dm/{identity_id}")
+    async def owner_dm_policy(identity_id: str, body: OwnerDMBody, request: Request):
+        return await guarded(OwnerAccess(plugin).configure(actor(request), identity_id, body.model_dump()))
 
     @router.put("/assistant-profile")
     async def save_assistant_profile(body: AssistantProfileBody, request: Request):

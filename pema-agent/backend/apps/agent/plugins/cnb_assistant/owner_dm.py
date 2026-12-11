@@ -1,0 +1,238 @@
+"""Durable, consented private owner turns. This worker cannot route to a group."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import text
+
+from .chat import OwnerChat
+from .connector_auth import ConnectorAdmin
+from .domain import ActorContext
+from .owner_access import OwnerAccess
+from .owner_commands import ANNOUNCE, COMMAND, NAMED_ANNOUNCE, OwnerCommands
+
+
+class OwnerDM:
+    def __init__(self, plugin):
+        self.plugin = plugin
+        self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
+        self.access = OwnerAccess(plugin)
+
+    async def prune(self):
+        await self.access.expire()
+        async with self.plugin.db.engine.begin() as conn:
+            await conn.execute(
+                text("""DELETE FROM agent_rt.cnb_event WHERE tenant_id=:tenant AND agent=:agent AND id IN
+              (SELECT e.id FROM agent_rt.cnb_event e JOIN agent_rt.cnb_owner_dm a
+              ON (a.tenant_id,a.agent,a.conversation_id)=(e.tenant_id,e.agent,e.conversation_id)
+              WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.received_at<now()-make_interval(days=>a.retention_days)
+              ORDER BY e.received_at LIMIT 100)"""),
+                self.scope,
+            )
+
+    async def load(self, event=None):
+        rows = await self.plugin._all(
+            """SELECT r.*,e.body,e.sender_id,e.source_at,e.received_at,e.project_id,e.conversation_id,
+          c.title conversation_title,p.timezone FROM agent_rt.cnb_owner_dm_reply r
+          JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
+          JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+          JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id)
+          WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.status='pending' AND (:event='' OR r.event_id=:event)
+          ORDER BY r.created_at,r.event_id LIMIT 1""",
+            {"event": event or ""},
+        )
+        return rows[0] if rows else None
+
+    @staticmethod
+    def valid(row, policy):
+        now = datetime.now(UTC)
+        return bool(
+            policy
+            and row["access_revision"] == policy["revision"]
+            and row["created_at"] > now - timedelta(minutes=3)
+            and (row["source_at"] is None or row["source_at"] > now - timedelta(minutes=15))
+        )
+
+    async def cancel(self, conn, event, code="access_changed"):
+        await conn.execute(
+            text("""UPDATE agent_rt.cnb_owner_dm_reply SET status='canceled',prepared_text=NULL,citations='[]',
+          error_code=:code,finished_at=now() WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending'"""),
+            {**self.scope, "event": event, "code": code},
+        )
+
+    async def prepare_one(self, *, model=None):
+        row = await self.load()
+        if not row:
+            return {"status": "idle"}
+        policy = await self.access.active(row["conversation_id"], row["sender_id"])
+        if not self.valid(row, policy):
+            async with self.plugin.db.engine.begin() as conn:
+                await self.cancel(conn, row["event_id"])
+            return {"status": "canceled"}
+        if row["prepared_text"] is not None:
+            return {"status": "prepared", "event_id": row["event_id"]}
+        actor = ActorContext(policy["owner_subject"], "owner")
+        citations = []
+        command = bool(COMMAND.search(row["body"]))
+        announce = bool(ANNOUNCE.search(row["body"]) or NAMED_ANNOUNCE.search(row["body"]))
+        if announce:
+            answer = "Để thông báo ngay trong nhóm, bạn mở đúng nhóm rồi @ mình và ghi “nhắc mọi người …”. Mình chưa gửi sang nhóm nào từ chat riêng này."
+        elif not command:
+            history = await self.plugin._all(
+                """SELECT e.body question,r.prepared_text answer,r.citations FROM agent_rt.cnb_owner_dm_reply r
+              JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
+              WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
+              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL
+              ORDER BY r.created_at DESC,r.event_id DESC LIMIT 8""",
+                {"id": row["conversation_id"], "revision": policy["revision"]},
+            )
+            for item in history:
+                for citation in item["citations"]:
+                    if citation not in citations:
+                        citations.append(citation)
+            try:
+                result = await OwnerChat(self.plugin).chat(
+                    actor,
+                    row["project_id"],
+                    row["body"][:10000],
+                    workspace=True,
+                    model=model,
+                    history=[
+                        {"question": item["question"], "answer": item["answer"]} for item in reversed(history)
+                    ],
+                )
+                answer = result["text"]
+                citations.extend(c for c in result["citations"] if c not in citations)
+            except Exception:
+                answer = "Mình chưa xử lý được câu hỏi này. Bạn kiểm tra cấu hình Model hoặc nguồn trên Web rồi hỏi lại; chưa có tin nào được gửi sang nhóm hay người khác."
+            if len(answer) > 3500:
+                answer = (
+                    answer[:3400].rsplit(" ", 1)[0]
+                    + "\n[Câu trả lời đã rút gọn. Bạn hỏi tiếp phần cần làm rõ nhé.]"
+                )
+        async with self.plugin.db.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "SELECT id FROM agent_rt.cnb_event WHERE tenant_id=:tenant AND agent=:agent AND id=:id FOR UPDATE"
+                ),
+                {**self.scope, "id": row["event_id"]},
+            )
+            current = await self.access.active(row["conversation_id"], row["sender_id"], conn=conn, lock=True)
+            if not self.valid(row, current):
+                await self.cancel(conn, row["event_id"])
+                return {"status": "canceled"}
+            if command and not announce:
+                result = await OwnerCommands(self.plugin).prepare(row, conn)
+                answer = result["text"]
+                if answer.startswith("Đã lưu việc"):
+                    answer += (
+                        "\nViệc được lưu ở Cá nhân · chủ workspace; bạn chọn dự án khác trên Web nếu cần."
+                    )
+            await conn.execute(
+                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb)
+              WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' AND prepared_text IS NULL"""),
+                {
+                    **self.scope,
+                    "event": row["event_id"],
+                    "answer": answer or "Mình chưa có câu trả lời. Bạn hỏi lại cụ thể hơn nhé.",
+                    "citations": json.dumps(citations, ensure_ascii=False),
+                },
+            )
+        return {"status": "prepared", "event_id": row["event_id"]}
+
+    async def deliver(self, event, *, send=None):
+        async with self.plugin.db.engine.begin() as conn:
+            row = await self.load(event)
+            if not row or row["prepared_text"] is None:
+                return {"status": "idle"}
+            policy = await self.access.active(row["conversation_id"], row["sender_id"], conn=conn, lock=True)
+            if not self.valid(row, policy):
+                await self.cancel(conn, event)
+                return {"status": "canceled"}
+            for citation in row["citations"]:
+                source = (
+                    await conn.execute(
+                        text("""SELECT s.content_hash FROM agent_rt.cnb_source s JOIN agent_rt.cnb_project p
+                  ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id) WHERE s.tenant_id=:tenant AND s.agent=:agent
+                  AND s.id=:id AND s.project_id=:project AND p.status='active' FOR SHARE OF s,p"""),
+                        {**self.scope, "id": citation["source_id"], "project": citation["project_id"]},
+                    )
+                ).scalar_one_or_none()
+                if source != citation["source_hash"]:
+                    await self.cancel(conn, event, "source_changed")
+                    return {"status": "canceled"}
+            locked = (
+                await conn.execute(
+                    text(
+                        "SELECT event_id FROM agent_rt.cnb_owner_dm_reply WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' FOR UPDATE SKIP LOCKED"
+                    ),
+                    {**self.scope, "event": event},
+                )
+            ).first()
+            if not locked:
+                return {"status": "idle"}
+            row = await self.load(event)
+            if not row or row["prepared_text"] is None:
+                return {"status": "idle"}
+            body = {
+                "delivery_id": "cnb-"
+                + hashlib.sha256(
+                    f"{self.plugin.tenant}:{self.plugin.agent}:owner-dm:{event}".encode()
+                ).hexdigest(),
+                "thread_id": policy["thread_id"],
+                "text": row["prepared_text"],
+            }
+            try:
+                result = (
+                    await send(body)
+                    if send
+                    else await ConnectorAdmin(self.plugin.ctx).call(
+                        actor=ActorContext(policy["owner_subject"], "owner"),
+                        method="POST",
+                        path="/accounts/" + policy["channel"].removeprefix("zalo-") + "/owner-dm-reply",
+                        body=body,
+                    )
+                )
+                status = "provider_sent" if result.get("status") == "provider_sent" else "unknown"
+            except Exception:
+                status = "unknown"
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_owner_dm_reply SET status=:status,finished_at=now() WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event"
+                ),
+                {**self.scope, "event": event, "status": status},
+            )
+            return {"status": status}
+
+    async def tick(self, *, model=None, send=None):
+        async with self.plugin.db.engine.connect() as guard:
+            params = {"key": f"{self.plugin.tenant}:{self.plugin.agent}:owner-dm-worker"}
+            locked = (
+                await guard.execute(text("SELECT pg_try_advisory_lock(hashtext(:key))"), params)
+            ).scalar()
+            if not locked:
+                return {"status": "busy"}
+            try:
+                await self.prune()
+                prepared = await self.prepare_one(model=model)
+                return (
+                    await self.deliver(prepared["event_id"], send=send)
+                    if "event_id" in prepared
+                    else prepared
+                )
+            finally:
+                await guard.execute(text("SELECT pg_advisory_unlock(hashtext(:key))"), params)
+
+    async def run(self):
+        try:
+            while True:
+                await self.tick()
+                await asyncio.sleep(3)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            raise RuntimeError("CNB private owner reply worker stopped; inspect owner DM settings.") from None

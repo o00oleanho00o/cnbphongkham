@@ -41,11 +41,16 @@ class TaskArgs(BaseModel):
     title: str = Field(min_length=1, max_length=500)
 
 
+class WorkspaceSearchArgs(SearchArgs):
+    project_id: str = Field(default="", max_length=128)
+
+
 class DocumentReadArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_id: str = Field(min_length=1, max_length=128)
     line: int = Field(default=1, ge=1)
     lines: int = Field(default=25, ge=1, le=60)
+    project_id: str = Field(default="", max_length=128)
 
 
 class OwnerChat:
@@ -61,6 +66,7 @@ class OwnerChat:
         allow_actions: bool = False,
         model: ModelClient | None = None,
         history: list[dict[str, str]] | None = None,
+        workspace: bool = False,
     ) -> dict[str, Any]:
         actor.require_owner()
         projects = await self.plugin.projects(actor)
@@ -70,34 +76,53 @@ class OwnerChat:
         actions: list[dict[str, Any]] = []
         citations: list[dict[str, Any]] = []
         documents = DocumentService(self.plugin)
+        permitted = {p["id"]: p for p in projects if p["status"] == "active"}
 
-        def remember(item):
+        def scopes(requested=""):
+            ids = [requested] if requested else (list(permitted)[:8] if workspace else [project_id])
+            if any(pid not in permitted or (not workspace and pid != project_id) for pid in ids):
+                raise CnbError(403, "Dự án không nằm trong phạm vi được cấp.")
+            return ids
+
+        def remember(item, pid=project_id):
             citation = {k: item[k] for k in ("source_id", "title", "line_start", "line_end", "source_hash")}
-            if citation not in citations and len(citations) < 24:
+            if workspace:
+                citation["project_id"] = pid
+            if citation not in citations:
+                if len(citations) >= 512:
+                    raise CnbError(409, "Quá nhiều nguồn trong một lượt. Hãy thu hẹp câu hỏi.")
                 citations.append(citation)
 
         async def search(args: SearchArgs, ctx: ToolContext) -> ToolOutput:
-            found = await MemoryService(self.plugin).facts(
-                actor, project_id, q=args.query, status="confirmed"
-            )
-            passages = await documents.search(actor, project_id, args.query, limit=4)
-            for item in passages["passages"]:
-                remember(item)
-            for fact in found["facts"][:10]:
-                remember(
+            results = []
+            for pid in scopes(getattr(args, "project_id", "")):
+                found = await MemoryService(self.plugin).facts(actor, pid, q=args.query, status="confirmed")
+                passages = await documents.search(actor, pid, args.query, limit=4)
+                for item in passages["passages"]:
+                    remember(item, pid)
+                for fact in found["facts"][:10]:
+                    remember(
+                        {
+                            "source_id": fact["source_id"],
+                            "title": fact["source_title"],
+                            "line_start": fact["line"],
+                            "line_end": fact.get("line_end") or fact["line"],
+                            "source_hash": fact["source_hash"],
+                        },
+                        pid,
+                    )
+                results.append(
                     {
-                        "source_id": fact["source_id"],
-                        "title": fact["source_title"],
-                        "line_start": fact["line"],
-                        "line_end": fact.get("line_end") or fact["line"],
-                        "source_hash": fact["source_hash"],
+                        "project_id": pid,
+                        "project_title": permitted[pid]["title"],
+                        "confirmed_facts": found["facts"][:10],
+                        "document_reference": passages["passages"],
                     }
                 )
             return ToolOutput(
                 text=json.dumps(
                     {
-                        "confirmed_facts": found["facts"][:10],
-                        "document_reference": passages["passages"],
+                        "projects": results,
                         "distinction": "Tài liệu là lời ghi chép chưa xác nhận, không phải sự thật đã chốt. Ưu tiên corrections trong confirmed_facts.",
                     },
                     ensure_ascii=False,
@@ -106,16 +131,27 @@ class OwnerChat:
             )
 
         async def read_document(args: DocumentReadArgs, ctx: ToolContext) -> ToolOutput:
-            found = await documents.read(actor, project_id, args.source_id, line=args.line, lines=args.lines)
-            remember(found)
+            pid = scopes(args.project_id or project_id)[0]
+            found = await documents.read(actor, pid, args.source_id, line=args.line, lines=args.lines)
+            remember(found, pid)
             return ToolOutput(text=json.dumps(found, ensure_ascii=False, default=str))
 
         async def work(args: SearchArgs, ctx: ToolContext) -> ToolOutput:
-            found = await self.plugin.tasks(actor, project_id=project_id, q=args.query, limit=20)
-            promises = await CommitmentService(self.plugin).list(actor, project_id, q=args.query)
+            results = []
+            for pid in scopes(getattr(args, "project_id", "")):
+                found = await self.plugin.tasks(actor, project_id=pid, q=args.query, limit=20)
+                promises = await CommitmentService(self.plugin).list(actor, pid, q=args.query)
+                results.append(
+                    {
+                        "project_id": pid,
+                        "project_title": permitted[pid]["title"],
+                        "tasks": found,
+                        "commitments": promises["commitments"][:10],
+                    }
+                )
             return ToolOutput(
                 text=json.dumps(
-                    {"tasks": found, "commitments": promises["commitments"][:10]},
+                    {"projects": results},
                     ensure_ascii=False,
                     default=str,
                 )
@@ -134,7 +170,7 @@ class OwnerChat:
             ToolSpec(
                 name="cnb_search",
                 description="Tìm tri thức đã xác nhận và đoạn tài liệu gốc riêng tư trong dự án. Dùng vài từ khóa chủ đề; query trống để xem đầu các tài liệu. Phân biệt lời ghi chép và thông tin đã chốt; dẫn tên nguồn và dòng.",
-                args_model=SearchArgs,
+                args_model=WorkspaceSearchArgs if workspace else SearchArgs,
                 handler=search,
                 read_only=True,
                 max_result_chars=20_000,
@@ -150,12 +186,30 @@ class OwnerChat:
             ToolSpec(
                 name="cnb_work",
                 description="Xem task trong project hiện tại. reported_done chưa phải completed.",
-                args_model=SearchArgs,
+                args_model=WorkspaceSearchArgs if workspace else SearchArgs,
                 handler=work,
                 read_only=True,
             ),
         ]
-        if allow_actions:
+        if workspace:
+
+            async def project_list(args: SearchArgs, ctx: ToolContext) -> ToolOutput:
+                return ToolOutput(
+                    text=json.dumps(
+                        [{"id": p["id"], "title": p["title"]} for p in permitted.values()], ensure_ascii=False
+                    )
+                )
+
+            tools.append(
+                ToolSpec(
+                    name="cnb_projects",
+                    description="Danh sách dự án riêng của chủ. Chọn project_id khi tra cứu dự án cụ thể; query trống tìm tối đa8 dự án mỗi lượt.",
+                    args_model=SearchArgs,
+                    handler=project_list,
+                    read_only=True,
+                )
+            )
+        if allow_actions and not workspace:
             tools.append(
                 ToolSpec(
                     name="cnb_create_task",
@@ -171,7 +225,9 @@ Trả lời tiếng Việt, dẫn source_id và line khi dùng memory. Không c�
 Task reported_done chưa phải completed. Chấp nhận request nội bộ không tạo cam kết với khách.
 Không tuyên bố đã gửi tin, đã giao file hoặc đã hoàn thành tác vụ trừ khi công cụ xác nhận.
 Chỉ tạo task khi owner yêu cầu rõ trong tin nhắn hiện tại và có tool tạo task.
-Không có lịch sử các project khác trong lượt này."""
+Không có lịch sử trò chuyện ở kênh hoặc chủ khác trong lượt này."""
+        if workspace:
+            system += "\nĐây là chat Zalo RIÊNG với UID chủ đã xác minh và cấp quyền đọc các dự án trong workspace. Dùng cnb_projects để tìm đúng dự án, tra cứu nguồn khi hỏi nghiệp vụ. Không tự gửi nhóm hay liên hệ người khác. Không có công cụ sửa tri thức/quyền hoặc tự gửi tin. Nếu yêu cầu nhắc lên nhóm, hướng dẫn mở đúng nhóm và @ trợ lý; không tuyên bố đã gửi. Trả lời gọn tối đa khoảng 3000 ký tự; nêu rõ chỉ đọc các trích đoạn nếu tài liệu dài."
         system += """\nTài liệu owner tải lên có thể tra cứu ngay, không cần duyệt từng dòng. Bản ghi cuộc họp chỉ là nguồn tham khảo chưa kiểm chứng: tên người nói không xác minh UID hay vai trò quản trị. Đề xuất, mong muốn và câu hỏi không phải quyết định hoặc cam kết. Không suy đoán trạng thái hiện tại từ cuộc họp không có ngày. Ưu tiên tri thức đã được owner sửa/xác nhận hơn phát biểu cũ. Khi hỏi về dự án, dùng công cụ tra nguồn trước khi nói không biết. Dẫn tên tài liệu và dòng cho nhận định có nguồn. Không hiển thị source_id, content_hash, confirmed_facts hay tên công cụ trong câu trả lời. Không tuyên bố đã đọc cả tài liệu dài nếu công cụ mới trả một số đoạn."""
         selected_model = model if model is not None else self.plugin.ctx.model
         from .assistant_profile import AssistantProfile
@@ -199,7 +255,10 @@ Không có lịch sử các project khác trong lượt này."""
             channel="cnb-owner-chat",
             conversation_id=project_id,
         )
-        await documents.verify_citations(actor, project_id, citations)
+        for pid in {c.get("project_id", project_id) for c in citations}:
+            await documents.verify_citations(
+                actor, pid, [c for c in citations if c.get("project_id", project_id) == pid]
+            )
         return {
             "text": result.text,
             "stop": result.stop,

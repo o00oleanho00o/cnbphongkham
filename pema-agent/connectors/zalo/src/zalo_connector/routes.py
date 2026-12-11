@@ -78,10 +78,42 @@ class ScopedGroupReply(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
 
+class ScopedOwnerReply(ScopedGroupReply):
+    text: str = Field(min_length=1,max_length=4000)
+
+
 def account_routes(service: ZaloService) -> APIRouter:
     router = APIRouter()
     store = service.store
     reply_lock = asyncio.Lock()
+
+    @router.post("/accounts/{account_id}/owner-dm-reply")
+    async def owner_dm_reply(account_id: AccountId, body: ScopedOwnerReply):
+        # A distinct route and digest namespace; it can only send ThreadKind.USER.
+        async with reply_lock:
+            key="cnb-owner-dm:"+body.delivery_id
+            digest=hashlib.sha256((account_id+":user:"+body.thread_id+":"+body.text).encode()).hexdigest()
+            record=await service.store._storage.get(key)
+            if record is not None:
+                if record.get("digest")!=digest:
+                    raise HTTPException(409,"Delivery ID đã được dùng cho nội dung khác.")
+                return {"status":record["status"]}
+            channel=service.personal_channel(account_id)
+            account=await store.get(account_id)
+            if (not channel or not channel.listening or not account or not account.enabled or not account.strict_admission
+                or body.thread_id not in account.listen_user_ids or account.allowlist.mode.value!="list"
+                or body.thread_id not in account.allowlist.user_ids):
+                raise HTTPException(409,"Chat riêng không được phép trả lời hoặc tài khoản chưa kết nối.")
+            prepared=channel.prepare(body.text)
+            if prepared is None:
+                raise HTTPException(422,"Nội dung trả lời bị từ chối.")
+            await service.store._storage.put(key,{"digest":digest,"status":"unknown"})
+            try:
+                await channel.send(OutboundMessage(conversation_id=body.thread_id,text=prepared,metadata={"thread_type":"user"}))
+            except Exception:
+                return {"status":"unknown"}
+            await service.store._storage.put(key,{"digest":digest,"status":"provider_sent"})
+            return {"status":"provider_sent"}
 
     @router.post("/accounts/{account_id}/scoped-reply")
     async def scoped_reply(account_id: AccountId, body: ScopedGroupReply):

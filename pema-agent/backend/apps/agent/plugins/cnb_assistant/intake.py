@@ -136,6 +136,16 @@ class IntakeService:
 
     async def _derive(self, conn: Any, event: dict[str, Any], params: dict[str, Any]) -> str:
         """Runs inside a savepoint held by process_one; cannot deliver or call an external model."""
+        private = (
+            await conn.execute(
+                text(
+                    "SELECT conversation_id FROM agent_rt.cnb_owner_dm WHERE tenant_id=:tenant AND agent=:agent AND conversation_id=:conversation"
+                ),
+                {**params, "conversation": event["conversation_id"]},
+            )
+        ).first()
+        if private:
+            return "private_owner_turn"
         kind = "observation"
         if event["origin"] == "inbound" and REQUEST.search(event["body"]):
             kind = "request"

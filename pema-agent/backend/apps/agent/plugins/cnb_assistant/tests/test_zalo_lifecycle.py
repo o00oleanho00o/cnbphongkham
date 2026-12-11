@@ -193,6 +193,29 @@ class ZaloLifecycle(unittest.IsolatedAsyncioTestCase):
         self.bridge.get_qr_login.return_value = BridgeQrStatus(state="declined")
         self.assertEqual((await self.client.get("/connector/accounts/synthetic/qr")).json()["state"], "error")
 
+    async def test_owner_dm_route_is_allowlisted_user_only_and_durable_dedupe(self):
+        await self.client.post("/connector/accounts", json={"id":"synthetic","label":"Synthetic"})
+        await self.connector.state.service.bridge_event("synthetic",{"type":"credential_updated","credential":{"synthetic":"test-only"}})
+        await self.connector.state.service._start_pending()
+        channel=self.connector.state.service.personal_channel("synthetic")
+        channel.send=AsyncMock()
+        body={"delivery_id":"cnb-"+"d"*64,"thread_id":"owner1","text":"Synthetic private answer"}
+        route="/accounts/synthetic/owner-dm-reply"
+        with self.assertRaises(Exception):
+            await self.admin.call(self.owner,"POST",route,body)
+        channel.send.assert_not_awaited()
+        await self.admin.call(self.owner,"PATCH","/accounts/synthetic",{"listen_user_ids":["owner1"],"allowlist":{"mode":"list","user_ids":["owner1"]}})
+        for _ in range(2):
+            self.assertEqual((await self.admin.call(self.owner,"POST",route,body))["status"],"provider_sent")
+        channel.send.assert_awaited_once()
+        self.assertEqual(channel.send.await_args.args[0].metadata["thread_type"],"user")
+        with self.assertRaises(Exception):
+            await self.admin.call(self.owner,"POST",route,{**body,"text":"Changed secret"})
+        channel.send.side_effect=TimeoutError()
+        for _ in range(2):
+            self.assertEqual((await self.admin.call(self.owner,"POST",route,{**body,"delivery_id":"cnb-"+"e"*64}))["status"],"unknown")
+        self.assertEqual(channel.send.await_count,2)
+
     async def test_group_discovery_strips_roster_and_direct_reply_dedupes(self):
         await self.client.post("/connector/accounts", json={"id": "synthetic", "label": "Synthetic"})
         await self.connector.state.service.bridge_event(

@@ -46,7 +46,10 @@ class WorkService:
             JOIN agent_rt.cnb_identity i ON i.tenant_id=e.tenant_id AND i.agent=e.agent AND i.account=substr(c.channel,6) AND i.provider='zalo' AND i.external_id=e.sender_id
             JOIN agent_rt.cnb_workspace_owner o ON (o.tenant_id,o.agent,o.person_id)=(i.tenant_id,i.agent,i.person_id)
             WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.id=:event AND e.project_id=:project
-            AND e.origin='inbound' AND c.channel LIKE 'zalo-%' AND c.listen AND c.respond
+            AND e.origin='inbound' AND c.channel LIKE 'zalo-%' AND c.listen
+            AND ((c.is_group AND c.respond) OR (NOT c.is_group AND c.thread_id=e.sender_id AND EXISTS
+              (SELECT 1 FROM agent_rt.cnb_owner_dm a WHERE (a.tenant_id,a.agent,a.conversation_id)=(c.tenant_id,c.agent,c.id)
+              AND a.enabled AND a.expires_at>now() AND a.identity_id=i.id AND a.owner_subject=:owner)))
             AND p.status='active' AND p.retention_days IS NOT NULL
             AND i.is_owner AND i.confirmed_by=:owner
             FOR SHARE OF e,c,p,i,o"""),

@@ -75,3 +75,13 @@ Sau khi nhóm đã bật Trả lời và nick chủ đã liên kết UID ở Con
 - Lệnh sang nhóm khác, giao cho người chưa chọn, ngày/giờ thiếu hoặc đã qua cần làm rõ; không tự gửi/giao việc.
 
 Chỉ nội dung chủ vừa ghi công khai được dùng để thông báo; tài liệu riêng tải lên không tự có quyền chia sẻ trong nhóm. Test live11/12 lúc23:24–23:25 đã quan sát thông báo và xác nhận lịch synthetic trong AgentTest; không gửi nhóm khác.
+
+### Bật chat Zalo riêng với chủ workspace
+
+Mở `#/p/cnb_assistant/profile` → Chat riêng Zalo với bạn. UID đã xác minh được tải tự động; không phải nhập lại theo dự án. Kiểm tra đúng account/UID, chọn số ngày cấp quyền và lưu tin, tích đồng ý rồi Bật chat riêng & đồng bộ. Trạng thái quyền đã lưu hiển thị riêng; ô đồng ý cho lần lưu kế tiếp có thể bỏ tick mà không tắt quyền đã lưu. Nút Tắt chat riêng dừng yêu cầu mới/pending; hết hạn quyền tự tắt. Nếu saved nhưng chưa synced, kiểm tra nick đã kết nối rồi lưu & đồng bộ lại.
+
+Sau bật, nhắn trực tiếp `Xin chào`, `Dự án <tên> thế nào?`, hoặc hỏi chủ đề trong tài liệu. Trợ lý có hồ sơ chủ và công cụ đọc các dự án active, lịch sử8lượt riêng; nội dung tải lên vẫn là reference chưa xác nhận. Query chung đọc tối đa8dự án/lượt, có thể chọn project cụ thể. Đây không phải quyền chia sẻ ra nhóm. Không có công cụ gửi nhóm/nhân viên từ DM. `lên lịch ngày mai kiểm thử lúc9h cho tôi` lưu1task ở Cá nhân · chủ workspace; chưa có nhắc tự động. Dùng đúng nhóm và @ trợ lý để thông báo ngay cho nhóm.
+
+Retention mặc định30ngày (1–365): raw DM, câu trả lời và việc tạo trực tiếp từ tin hết hạn bị xóa; việc Web độc lập không theo policy này. Tin đã gửi trên Zalo không tự thu hồi. Feature flag server `owner_dm_enabled` bật trong dedicated profile; mọi UID vẫn default off đến khi có Web consent. Không cần API key mới ngoài Model đã cấu hình.
+
+UAT11/12:103integration/unit,13focused DM sau sửa default,5strict connector tests PASS; browser7ngày/14ngày→reload/tắt +5viewports PASS. Signed ingress→worker→real DB→dedicated route→fake provider tạo1task/1USER send, replay không trùng. Live DM/LLM Zalo chưa nghiệm thu; owner tự bật quyền thật trước. Main0012 applied một lần, không rerun SQL tay.
