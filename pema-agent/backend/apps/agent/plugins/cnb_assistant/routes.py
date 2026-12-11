@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from agent_app.auth import ADMIN, Principal
@@ -13,8 +12,9 @@ from agent_app.plugins import PluginError
 from agentcore import ModelError
 
 from .chat import OwnerChat
+from .commitments import CommitmentService
 from .connector_auth import ConnectorAdmin
-from .domain import CnbError
+from .domain import TRANSITIONS, CnbError
 from .intake import IntakeService
 from .memory import MemoryService
 from .people import PeopleService
@@ -91,7 +91,7 @@ class TaskBody(Body):
     title: str = Field(min_length=1, max_length=500)
     kind: Literal["owner", "human", "assessment"] = "owner"
     assignee_id: str | None = Field(default=None, max_length=128)
-    due_at: datetime | None = None
+    due_at: AwareDatetime | None = None
     source_id: str | None = Field(default=None, max_length=128)
     line: int | None = Field(default=None, ge=1)
     quote: str = Field(default="", max_length=10_000)
@@ -100,6 +100,22 @@ class TaskBody(Body):
 class TaskChange(Body):
     revision: int = Field(ge=1)
     state: Literal["open", "in_progress", "waiting", "deferred", "reported_done", "completed", "canceled"]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class CommitmentBody(Body):
+    source_id: str = Field(min_length=1, max_length=128)
+    line: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=10_000)
+    promisor_id: str | None = Field(default=None, max_length=128)
+    beneficiary: str = Field(default="", max_length=500)
+    due_at: AwareDatetime | None = None
+    due_confirmed: bool = False
+
+
+class CommitmentChange(Body):
+    revision: int = Field(ge=1)
+    status: Literal["active", "fulfilled", "missed", "renegotiated", "canceled", "recorded"]
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -157,6 +173,7 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     memory = MemoryService(plugin)
     work_service = WorkService(plugin)
+    commitments = CommitmentService(plugin)
     people_service = PeopleService(plugin)
     connector_admin = ConnectorAdmin(plugin.ctx)
     intake = IntakeService(plugin)
@@ -339,6 +356,30 @@ def routes(plugin: CnbPlugin) -> APIRouter:
             work_service.create_task(actor(request, project_id), project_id, body.model_dump())
         )
 
+    @router.get("/projects/{project_id}/commitments")
+    async def list_commitments(
+        project_id: str, request: Request, state: str = "", q: str = "", page: int = 0
+    ):
+        return await guarded(
+            commitments.list(actor(request, project_id), project_id, status=state, q=q, page=page)
+        )
+
+    @router.post("/projects/{project_id}/commitments", status_code=201)
+    async def record_commitment(project_id: str, body: CommitmentBody, request: Request):
+        return await guarded(commitments.create(actor(request, project_id), project_id, body.model_dump()))
+
+    @router.patch("/projects/{project_id}/commitments/{commitment_id}")
+    async def change_commitment(
+        project_id: str, commitment_id: str, body: CommitmentChange, request: Request
+    ):
+        return await guarded(
+            commitments.change(actor(request, project_id), project_id, commitment_id, body.model_dump())
+        )
+
+    @router.get("/projects/{project_id}/commitments/{commitment_id}/history")
+    async def commitment_history(project_id: str, commitment_id: str, request: Request):
+        return await guarded(commitments.history(actor(request, project_id), project_id, commitment_id))
+
     @router.patch("/projects/{project_id}/tasks/{task_id}")
     async def change_task(project_id: str, task_id: str, body: TaskChange, request: Request):
         return await guarded(
@@ -376,8 +417,21 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         )
 
     @router.get("/tasks")
-    async def tasks(request: Request, state: str = "", project_id: str | None = None) -> dict[str, Any]:
-        return {"tasks": await guarded(plugin.tasks(actor(request, project_id), state, project_id))}
+    async def tasks(
+        request: Request, state: str = "", project_id: str | None = None, q: str = "", page: int = 0
+    ) -> dict[str, Any]:
+        page = max(0, page)
+        rows = await guarded(
+            plugin.tasks(actor(request, project_id), state, project_id, q=q, limit=51, offset=page * 50)
+        )
+        return {
+            "tasks": [
+                {**row, "allowed_transitions": sorted(TRANSITIONS.get(row["state"], set()))}
+                for row in rows[:50]
+            ],
+            "page": page,
+            "has_more": len(rows) > 50,
+        }
 
     @router.get("/connector/accounts")
     async def connector_accounts(request: Request):

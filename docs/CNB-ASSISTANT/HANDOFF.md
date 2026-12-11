@@ -17,3 +17,7 @@ Next atomic task: commitments/cases and scheduler/private digest. Do not enable 
 Recovery: đọc RESUME_PROMPT/PROGRESS/TEST_REPORT, git status/log và `.local/cnb-assistant/coordinator-lease.json`. Không reset dirty files hoặc tạo coordinator thứ hai. Helper `pema-agent/infra/cnb-assistant/coordinator-lease.ps1 -Action Acquire|Renew|Release -Owner <unique-session-id> -NextTask '<atomic task>'` dùng OS lock và atomic lease. Lượt phục hồi này dùng owner `heartbeat-recovery-1153` sau khi lease cũ hết hạn; xem file lease để biết owner/expiry hiện hành. Heartbeat Codex 30 phút đã ACTIVE, ID `44f0987f-4df6-4ba4-8c33-90be1a96bed9`; không tạo automation trùng. Manual recovery vẫn cần khi app tắt.
 
 Không push/merge, không tác động production hoặc dùng dữ liệu khách thật. Baseline cũ discovery 0 tests không phải regression pass. Xem TEST_REPORT cho lệnh chính xác và lịch sử lỗi.
+
+## Checkpoint 11/12/2026 — commitments và LAN
+Commitments/work review: full PostgreSQL integration suite 53/53 PASS (31.283s); Docker image, TypeScript và Vite build exit 0. Migration runner chỉ apply 0006_commitment_review.sql. Main assistant recreated; LAN health http://192.168.100.188:8091/health trả 200/status ok. Browser UAT commitments còn pending. LAN binding cấu hình qua CNB_BIND_HOST; local .env đặt 0.0.0.0, không commit secret. Tạo Windows Firewall rule LocalSubnet TCP 8091 bị Access denied; cần Administrator nếu máy khác bị chặn. Không live Zalo/outbound/production. User đã cho phép push feat/cnb-assistant; không merge.
+

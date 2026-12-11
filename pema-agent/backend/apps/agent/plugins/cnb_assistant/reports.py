@@ -90,6 +90,26 @@ class ReportService:
                 body += f"- [{task['state']}] {task['title']} · {due} (task:{task['id']})\n"
             if task_count > len(tasks):
                 body += f"Hiển thị {len(tasks)}/{task_count} việc. Xem Công việc để đọc toàn bộ.\n"
+            commitments = (
+                (
+                    await conn.execute(
+                        text("""SELECT id,quote,source_id,source_line,status,due_at,
+                count(*) OVER() total FROM agent_rt.cnb_commitment WHERE tenant_id=:tenant AND agent=:agent
+                AND project_id=:project AND status IN ('recorded','active','missed')
+                ORDER BY due_at NULLS LAST,created_at,id LIMIT 50"""),
+                        params,
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            total_commitments = commitments[0]["total"] if commitments else 0
+            body += f"Cam kết có bằng chứng chưa đóng: {total_commitments}\n"
+            for commitment in commitments:
+                due = commitment["due_at"].isoformat() if commitment["due_at"] else "chưa rõ hạn"
+                body += f"- [{commitment['status']}] {commitment['quote']} · {due} (source:{commitment['source_id']} line:{commitment['source_line']}, commitment:{commitment['id']})\n"
+            if total_commitments > len(commitments):
+                body += f"Hiển thị {len(commitments)}/{total_commitments} cam kết. Xem Công việc để đọc toàn bộ.\n"
             params["body"] = body
             if existing:
                 params["id"] = existing["id"]

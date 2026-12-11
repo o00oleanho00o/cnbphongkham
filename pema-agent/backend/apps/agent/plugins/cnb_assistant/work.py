@@ -25,6 +25,8 @@ class WorkService:
         actor.require_owner()
         if not values["title"].strip():
             raise CnbError(422, "Tên task không được để trống.")
+        if values.get("due_at") is not None and values["due_at"].tzinfo is None:
+            raise CnbError(422, "Hạn task cần timezone; chưa rõ thì để trống.")
         source_id = values.get("source_id")
         quote = values.get("quote", "")
         line = values.get("line")

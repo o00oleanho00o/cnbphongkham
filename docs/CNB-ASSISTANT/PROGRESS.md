@@ -11,7 +11,7 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 | E Work/cases | request intake/task transition/inbox/owner chat đã có; commitments/case/scheduler còn thiếu | Lead |
 | F Dashboard | project scope, context/memory/work/people/inbox/chat/reports/channels; browser Channels/Identity/Reports + 5 viewport qua | Lead |
 | G Jobs/reports | private report có dedupe/invalidation; scheduler và delivery chưa có | Lead |
-| H Integration | 42/42 CNB PASS; 5/5 strict connector PASS ở checkpoint trước; live NOT RUN | Lead |
+| H Integration | 51/51 CNB PASS; 5/5 strict connector PASS ở checkpoint trước; live NOT RUN | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -56,4 +56,8 @@ Kiểm chứng: PostgreSQL suite **42/42 PASS, 26.507s**, gồm retention revoke
 
 ## Checkpoint đang triển khai — 11/12/2026 19:38 (Asia/Ho_Chi_Minh)
 
-Đã thêm migration 0005 và bounded ingress worker qua `ctx.register_job`, chỉ opt-in profile CNB. Event canonical giữ next_attempt_at/processed_at, savepoint rollback derivation lỗi, 3 attempts rồi dead_letter, lịch sử retry/attempt private. Worker pause lưu DB, lock theo tenant/agent chống overlap, host supervisor nhận lỗi đã redacted. API Activity/evidence/retry owner-only và Activity UI đã có. Suite **51/51 PASS, 28.607s** trên DB disposable; full Docker/UI build qua. Migration runner đã apply đúng file 0005 (không chạy lại bản cũ); main :8091 health OK và heartbeat worker thực tế từ runtime role. Synthetic Activity UAT đã kiểm tra pause/restart, evidence, retry pending revision 3, resume; fixture stack đã teardown. Next: commit lát cắt này, sau đó commitments/cases và scheduler/private digest.
+Đã commit `83d62374`: migration 0005 và bounded ingress worker qua `ctx.register_job`, chỉ opt-in profile CNB. Event canonical giữ next_attempt_at/processed_at, savepoint rollback derivation lỗi, 3 attempts rồi dead_letter, lịch sử retry/attempt private. Worker pause lưu DB, lock theo tenant/agent chống overlap, host supervisor nhận lỗi đã redacted. API Activity/evidence/retry owner-only và Activity UI đã có. Suite **51/51 PASS, 28.607s** trên DB disposable; full Docker/UI build qua. Migration runner apply đúng file 0005 (không chạy lại bản cũ); main :8091 health OK và heartbeat worker thực tế từ runtime role. Synthetic Activity UAT kiểm tra pause/restart, evidence, retry pending revision 3, resume; sau resume + restart, worker tự xử lý event thành `processed=1` mà không chạy intake tay. Fixture stack đã teardown. Lát cắt commitments migration 0006/API đang triển khai; chưa claim pass. Next: commitments UI/tests, cases và scheduler/private digest.
+
+## Checkpoint 11/12/2026 — commitments và LAN
+Commitments/work review: full PostgreSQL integration suite 53/53 PASS (31.283s); Docker image, TypeScript và Vite build exit 0. Migration runner chỉ apply 0006_commitment_review.sql. Main assistant recreated; LAN health http://192.168.100.188:8091/health trả 200/status ok. Browser UAT commitments còn pending. LAN binding cấu hình qua CNB_BIND_HOST; local .env đặt 0.0.0.0, không commit secret. Tạo Windows Firewall rule LocalSubnet TCP 8091 bị Access denied; cần Administrator nếu máy khác bị chặn. Không live Zalo/outbound/production. User đã cho phép push feat/cnb-assistant; không merge.
+

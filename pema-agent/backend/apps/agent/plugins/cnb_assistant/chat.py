@@ -19,6 +19,7 @@ from agentcore import (
     run_turn,
 )
 
+from .commitments import CommitmentService
 from .domain import ActorContext, CnbError
 from .memory import MemoryService
 from .work import WorkService
@@ -68,10 +69,11 @@ class OwnerChat:
             )
 
         async def work(args: SearchArgs, ctx: ToolContext) -> ToolOutput:
-            found = await self.plugin.tasks(actor, project_id=project_id)
+            found = await self.plugin.tasks(actor, project_id=project_id, q=args.query, limit=20)
+            promises = await CommitmentService(self.plugin).list(actor, project_id, q=args.query)
             return ToolOutput(
                 text=json.dumps(
-                    {"tasks": [t for t in found if args.query.casefold() in t["title"].casefold()][:20]},
+                    {"tasks": found, "commitments": promises["commitments"][:10]},
                     ensure_ascii=False,
                     default=str,
                 )

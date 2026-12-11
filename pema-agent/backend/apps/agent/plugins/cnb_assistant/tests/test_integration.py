@@ -466,6 +466,89 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(completed["state"], "completed")
 
+    async def test_commitment_is_evidence_backed_deduped_and_never_sends(self):
+        from cnb_assistant.commitments import CommitmentService
+
+        source = await self.plugin.source(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "title": "Promise source",
+                "body": "Owner sẽ gửi bản tổng hợp trước thứ sáu.",
+            },
+        )
+        service = CommitmentService(self.plugin)
+        values = {
+            "source_id": source["id"],
+            "line": 1,
+            "quote": "Owner sẽ gửi bản tổng hợp trước thứ sáu.",
+            "beneficiary": "Synthetic stakeholder",
+        }
+        first = await service.create(self.owner, self.project["id"], values)
+        duplicate = await service.create(self.owner, self.project["id"], values)
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(duplicate["duplicate"])
+        self.assertFalse(first["new_external_promise_made"])
+        listed = await service.list(self.owner, self.project["id"])
+        self.assertEqual(len(listed["commitments"]), 1)
+        changed = await service.change(
+            self.owner,
+            self.project["id"],
+            first["id"],
+            {"revision": 1, "status": "active", "reason": "Owner đã review quote"},
+        )
+        self.assertEqual(changed["revision"], 2)
+        history = await service.history(self.owner, self.project["id"], first["id"])
+        self.assertEqual(history["changes"][0]["to_status"], "active")
+        with self.assertRaises(CnbError) as stale:
+            await service.change(
+                self.owner,
+                self.project["id"],
+                first["id"],
+                {"revision": 1, "status": "fulfilled", "reason": "stale"},
+            )
+        self.assertEqual(stale.exception.status, 409)
+
+    async def test_commitment_date_and_scope_are_fail_closed_and_source_delete_propagates(self):
+        from datetime import datetime, timezone
+
+        from cnb_assistant.commitments import CommitmentService
+
+        service = CommitmentService(self.plugin)
+        source = await self.plugin.source(
+            self.owner,
+            {"project_id": self.project["id"], "title": "Date source", "body": "Gửi vào 2026-12-20."},
+        )
+        values = {
+            "source_id": source["id"],
+            "line": 1,
+            "quote": "Gửi vào 2026-12-20.",
+            "due_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
+        }
+        with self.assertRaises(CnbError) as not_confirmed:
+            await service.create(self.owner, self.project["id"], values)
+        self.assertEqual(not_confirmed.exception.status, 422)
+        recorded = await service.create(self.owner, self.project["id"], {**values, "due_confirmed": True})
+        other = await self.plugin.create_project(self.owner, {"title": "Other commitment scope"})
+        self.assertEqual((await service.list(self.owner, other["id"]))["commitments"], [])
+        with self.assertRaises(CnbError):
+            await service.create(self.owner, other["id"], {**values, "due_confirmed": True})
+        with self.assertRaises(CnbError):
+            await service.change(
+                self.owner,
+                other["id"],
+                recorded["id"],
+                {"revision": 1, "status": "active", "reason": "wrong scope"},
+            )
+        with self.assertRaises(CnbError):
+            await service.list(ActorContext("spoof", "customer"), self.project["id"])
+        await MemoryService(self.plugin).delete_source(self.owner, self.project["id"], source["id"], 1)
+        self.assertEqual(
+            await service.list(self.owner, self.project["id"]),
+            {"commitments": [], "page": 0, "has_more": False},
+        )
+        self.assertEqual(recorded["external_message_sent"], False)
+
     async def test_identity_never_grants_owner_without_explicit_confirmation(self):
         people = PeopleService(self.plugin)
         person = await people.create(self.owner, "Người thử nghiệm")
