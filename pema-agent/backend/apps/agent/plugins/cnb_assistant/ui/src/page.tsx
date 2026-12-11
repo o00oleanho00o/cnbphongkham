@@ -1,49 +1,50 @@
-import {useCallback, useEffect, useState} from "react";
-import {api, ui} from "./sdk";
+import {useCallback,useEffect,useState} from "react";
+import {api,ui} from "./sdk";
+import {BASE,messageOf,type Counts,type Project} from "./types";
+import {ContextPage} from "./context";
+import {MemoryPage} from "./memory-page";
+import {WorkPage} from "./work-page";
+import {PeoplePage} from "./people-page";
 
-interface Counts {projects: number; pending_events: number; open_tasks: number; inbox: number}
-interface Project {id: string; title: string; customer: string; status: string; revision: number}
-interface Task {id: string; title: string; state: string; due_at: string | null}
-interface Event {id: string; project_id: string; sender_name: string; origin: string; status: string; received_at: string}
-interface Snapshot {counts: Counts; projects: Project[]; tasks: Task[]; events: Event[]}
+const tabs = [{id:"day",label:"My Day"},{id:"context",label:"Context Studio"},{id:"memory",label:"Memory Explorer"},{id:"work",label:"Công việc"},{id:"people",label:"People & Identity"}] as const;
 
 export function CnbPage() {
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [title, setTitle] = useState("");
-  const load = useCallback(async () => {
-    setError("");
+  const [projects,setProjects]=useState<Project[]>([]);
+  const [counts,setCounts]=useState<Counts|null>(null);
+  const [projectId,setProjectId]=useState("");
+  const [tab,setTab]=useState("day");
+  const [title,setTitle]=useState("");
+  const [retention,setRetention]=useState("30");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const load=useCallback(async()=>{
     try {
-      const [dashboard, projects, tasks, events] = await Promise.all([
-        api.get<Counts>("/v1/plugins/cnb_assistant/dashboard"),
-        api.get<{projects: Project[]}>("/v1/plugins/cnb_assistant/projects"),
-        api.get<{tasks: Task[]}>("/v1/plugins/cnb_assistant/tasks"),
-        api.get<{events: Event[]}>("/v1/plugins/cnb_assistant/events?limit=20"),
-      ]);
-      setData({counts: dashboard, projects: projects.projects, tasks: tasks.tasks, events: events.events});
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Không tải được dữ liệu."); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  const create = async () => {
-    if (!title.trim()) return;
-    setBusy(true); setError("");
-    try { await api.post("/v1/plugins/cnb_assistant/projects", {title: title.trim()}); setTitle(""); await load(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Không tạo được project."); }
-    finally { setBusy(false); }
+      const [p,c]=await Promise.all([api.get<{projects:Project[]}>(`${BASE}/projects`),api.get<Counts>(`${BASE}/dashboard`)]);
+      setProjects(p.projects);setCounts(c);
+    } catch(err){setError(messageOf(err));}
+  },[]);
+  useEffect(()=>{void load();},[load]);
+  const create=async()=>{
+    setBusy(true);setError("");
+    try {const p=await api.post<{id:string}>(`${BASE}/projects`,{title:title.trim(),retention_days:retention?Number(retention):null});setTitle("");setProjectId(p.id);await load();}
+    catch(err){setError(messageOf(err));}finally{setBusy(false);}
   };
-  if (error) return <ui.Card title="CNB Assistant"><div className="space-y-3"><ui.Notice tone="danger">{error}</ui.Notice><ui.Button onClick={() => void load()}>Thử lại</ui.Button></div></ui.Card>;
-  if (!data) return <ui.Card title="CNB Assistant"><p role="status">Đang tải workspace…</p></ui.Card>;
-  return <div className="space-y-4 cnb-page">
-    <div className="cnb-header"><div><p className="cnb-eyebrow">PRIVATE OWNER WORKSPACE</p><h1>CNB Assistant</h1><p className="cnb-muted">Dữ liệu có scope; nội dung Zalo chỉ được giữ sau khi project và thread được owner cho phép.</p></div><ui.Button variant="secondary" onClick={() => void load()}>Làm mới</ui.Button></div>
-    <div className="cnb-grid">{[["Project", data.counts.projects], ["Sự kiện chờ xử lý", data.counts.pending_events], ["Việc đang mở", data.counts.open_tasks], ["Action Inbox", data.counts.inbox]].map(([label, value]) => <ui.Card key={String(label)}><div className="cnb-metric"><span>{label}</span><strong>{value}</strong></div></ui.Card>)}</div>
-    <div className="cnb-columns">
-      <ui.Card title="Projects" aside={<span className="cnb-muted">{data.projects.length} project</span>}>
-        <div className="cnb-create"><label htmlFor="cnb-project-title">Project mới</label><div className="cnb-create-row"><input id="cnb-project-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ví dụ: CNB NEXT"/><ui.Button busy={busy} disabled={!title.trim()} onClick={() => void create()}>Tạo</ui.Button></div></div>
-        {data.projects.length === 0 ? <ui.Empty>Chưa có project. Tạo project để bắt đầu phân scope.</ui.Empty> : <div className="cnb-list">{data.projects.map((project) => <div className="cnb-row" key={project.id}><div><strong>{project.title}</strong><small>{project.customer || "Chưa gắn customer"}</small></div><ui.Badge tone={project.status === "active" ? "success" : "neutral"}>{project.status}</ui.Badge></div>)}</div>}
-      </ui.Card>
-      <ui.Card title="Việc cần chú ý"><div className="cnb-list">{data.tasks.length === 0 ? <ui.Empty>Không có task. Task từ request/import sẽ hiển thị ở đây.</ui.Empty> : data.tasks.slice(0, 8).map((task) => <div className="cnb-row" key={task.id}><div><strong>{task.title}</strong><small>{task.due_at ? new Date(task.due_at).toLocaleString("vi-VN") : "Chưa có hạn"}</small></div><ui.Badge tone={task.state === "reported_done" ? "warning" : "neutral"}>{task.state}</ui.Badge></div>)}</div></ui.Card>
-    </div>
-    <ui.Card title="Ingress gần đây"><div className="cnb-list">{data.events.length === 0 ? <ui.Empty>Chưa có sự kiện được cấp quyền. Unknown group/DM không được lưu body.</ui.Empty> : data.events.map((event) => <div className="cnb-row" key={event.id}><div><strong>{event.sender_name || "Không rõ người gửi"}</strong><small>{event.origin} · {new Date(event.received_at).toLocaleString("vi-VN")}</small></div><ui.Badge tone={event.status === "pending" ? "warning" : "success"}>{event.status}</ui.Badge></div>)}</div></ui.Card>
+  const active=projects.find(p=>p.id===projectId);
+  return <div className="cnb-page space-y-4">
+    <header className="cnb-header"><div><p className="cnb-eyebrow">PRIVATE OWNER WORKSPACE</p><h1>CNB Assistant</h1><p className="cnb-muted">Điều phối công việc từ bằng chứng. Asia/Ho_Chi_Minh.</p></div><ui.Button variant="secondary" onClick={()=>void load()}>Làm mới</ui.Button></header>
+    {error&&<ui.Notice tone="danger">{error}</ui.Notice>}
+    <div className="cnb-scope"><label htmlFor="cnb-scope">Project đang làm việc</label><select id="cnb-scope" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">Chọn project trước khi nhập hoặc sửa dữ liệu</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select><span className="cnb-muted">Phạm vi riêng tư · chưa bật gửi Zalo</span></div>
+    <nav className="cnb-tabs" aria-label="CNB Assistant">{tabs.map(t=><button key={t.id} type="button" aria-current={tab===t.id?"page":undefined} onClick={()=>setTab(t.id)}>{t.label}</button>)}</nav>
+    {!counts&&<p role="status">Đang tải workspace…</p>}
+    {tab==="day"&&<>
+      {counts&&<div className="cnb-grid">{[["Project",counts.projects],["Sự kiện chờ",counts.pending_events],["Việc đang mở",counts.open_tasks],["Action Inbox",counts.inbox]].map(([label,value])=><ui.Card key={String(label)}><div className="cnb-metric"><span>{label}</span><strong>{value}</strong></div></ui.Card>)}</div>}
+      <ui.Card title="Tạo project"><div className="cnb-form-row"><ui.Field label="Tên project"><ui.Input value={title} onChange={e=>setTitle(e.target.value)} maxLength={200}/></ui.Field><ui.Field label="Giữ nguồn bao nhiêu ngày" hint="Cần policy rõ trước khi thu dữ liệu live."><ui.Input type="number" min={1} max={3650} value={retention} onChange={e=>setRetention(e.target.value)}/></ui.Field><ui.Button busy={busy} disabled={!title.trim()||!retention} onClick={()=>void create()}>Tạo project</ui.Button></div></ui.Card>
+      {active?<WorkPage key={active.id} project={active} compact onChanged={load}/>:<ui.Notice>Chọn hoặc tạo project để xem việc cần làm và nhập nguồn. Không tự chọn project từ nội dung tài liệu.</ui.Notice>}
+    </>}
+    {tab==="people"&&<PeoplePage/>}
+    {tab!=="day"&&tab!=="people"&&!active&&<ui.Notice>Chọn project ở phía trên để tiếp tục.</ui.Notice>}
+    {active&&tab==="context"&&<ContextPage key={active.id} project={active} onChanged={load}/>}
+    {active&&tab==="memory"&&<MemoryPage key={active.id} project={active} onChanged={load}/>}
+    {active&&tab==="work"&&<WorkPage key={active.id} project={active} onChanged={load}/>}
   </div>;
 }

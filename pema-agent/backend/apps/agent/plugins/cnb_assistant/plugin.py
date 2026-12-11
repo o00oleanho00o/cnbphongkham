@@ -371,12 +371,15 @@ class CnbPlugin:
             {"state": state},
         )
 
-    async def tasks(self, actor: ActorContext, state: str = "") -> list[dict[str, Any]]:
+    async def tasks(
+        self, actor: ActorContext, state: str = "", project_id: str | None = None
+    ) -> list[dict[str, Any]]:
         actor.require_owner()
         return await self._all(
             """SELECT id,project_id,title,kind,assignee_id,request_id,due_at,state,revision,created_at
-          FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND (:state='' OR state=:state) ORDER BY due_at NULLS LAST,created_at DESC""",
-            {"state": state},
+          FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND (:state='' OR state=:state)
+          AND (CAST(:project AS text) IS NULL OR project_id=CAST(:project AS text)) ORDER BY due_at NULLS LAST,created_at DESC""",
+            {"state": state, "project": project_id},
         )
 
     async def _all(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:

@@ -27,3 +27,13 @@ Callback regression added: required receiver missing fails closed; legacy defaul
 Isolated PostgreSQL suite with migration 0002: **17/17 PASS**, 10.497s. Includes typed fact proposal → owner confirmation + revision history, evidence-backed task → reported_done → owner completed, explicit identity ownership confirmation gate, and prior 14 ingress/security tests. No live model or Zalo calls.
 
 The first UI build after Context Studio changes failed TypeScript's empty-array inference in no-project branch. Fixed with explicit Source[]/Fact[] locals. Rerun build result recorded at next checkpoint. R0.2/R0.3 remain PARTIAL pending usable UI flows, extraction/runtime and remaining gates.
+
+Project scope correction: UI is split into project-selected tabs instead of silently selecting the first project. The Work API now accepts project_id as an explicit owner-authorized filter. A separate compose project `cnb-assistant-ui-check` at localhost:8092 is used for synthetic browser verification; it has separate volumes and will be removed after evidence capture. Main CNB owner setup at :8091 is preserved.
+
+## UI verification (synthetic instance :8092)
+
+- Build after tab split passed TypeScript + Vite for CNB and existing plugin UIs; standalone migrated and restarted successfully.
+- Browser actual workflow: first-owner setup with synthetic test identity → CNB navigation → create project → Context Studio paste/save transcript → select source → original two lines shown → Memory proposal with exact quote → owner confirmation shown as confirmed → Work create task → reported_done shown as “Báo xong · chờ duyệt” → separate owner confirmation shown as “Đã xác nhận xong”.
+- No browser error logs were observed (`dev.logs(error)` returned empty). Screenshots of actual Memory and Work states were visually inspected in the chat tool output. No screenshot file was exported to the repository; responsive viewport matrix remains NOT RUN.
+- The :8092 stack and its synthetic volumes are removed after this check. Main :8091 still requires owner setup; no default login was created there.
+- This is manual browser verification, not an automated browser-test count. It does not validate Zalo, LLM extraction, file upload, full pagination, backup or customer-facing retrieval.

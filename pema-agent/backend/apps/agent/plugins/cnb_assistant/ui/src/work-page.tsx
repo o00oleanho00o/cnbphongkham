@@ -1,0 +1,12 @@
+import {useCallback,useEffect,useState} from "react";
+import {api,ui} from "./sdk";
+import {BASE,messageOf,taskLabels,type Project,type Task} from "./types";
+
+export function WorkPage({project,onChanged,compact=false}:{project:Project;onChanged:()=>void;compact?:boolean}) {
+  const [tasks,setTasks]=useState<Task[]>([]);const [title,setTitle]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState("");
+  const load=useCallback(async()=>{try{setTasks((await api.get<{tasks:Task[]}>(`${BASE}/tasks?project_id=${project.id}`)).tasks);}catch(err){setError(messageOf(err));}},[project.id]);
+  useEffect(()=>{void load();},[load]);
+  const create=async()=>{setBusy("create");try{await api.post(`${BASE}/projects/${project.id}/tasks`,{title,kind:"owner"});setTitle("");await load();onChanged();}catch(err){setError(messageOf(err));}finally{setBusy("");}};
+  const transition=async(task:Task,state:"reported_done"|"completed")=>{setBusy(task.id);try{await api.patch(`${BASE}/projects/${project.id}/tasks/${task.id}`,{revision:task.revision,state,reason:state==="reported_done"?"Đã có bằng chứng báo xong":"Owner đã xác nhận"});await load();onChanged();}catch(err){setError(messageOf(err));}finally{setBusy("");}};
+  return <ui.Card title={compact?"Việc cần chú ý":"Công việc"} aside={<span className="cnb-muted">{tasks.length} task</span>}>{error&&<ui.Notice tone="danger">{error}</ui.Notice>}<div className="cnb-create-row"><ui.Input aria-label="Tên task mới" value={title} onChange={e=>setTitle(e.target.value)} placeholder="Task owner cần xử lý"/><ui.Button busy={busy==="create"} disabled={!title.trim()} onClick={()=>void create()}>Tạo task</ui.Button></div><div className="cnb-list cnb-sublist">{tasks.length===0?<ui.Empty>Chưa có task.</ui.Empty>:tasks.slice(0,compact?6:50).map(t=><div className="cnb-row" key={t.id}><div><strong>{t.title}</strong><small>{taskLabels[t.state]||t.state}{t.due_at?` · ${new Date(t.due_at).toLocaleDateString("vi-VN")}`:""}</small></div><div className="cnb-actions">{t.state==="in_progress"||t.state==="open"?<ui.Button busy={busy===t.id} onClick={()=>void transition(t,"reported_done")}>Báo xong</ui.Button>:null}{t.state==="reported_done"?<ui.Button busy={busy===t.id} onClick={()=>void transition(t,"completed")}>Owner xác nhận</ui.Button>:null}<ui.Badge tone={t.state==="reported_done"?"warning":t.state==="completed"?"success":"neutral"}>{taskLabels[t.state]||t.state}</ui.Badge></div></div>)}</div></ui.Card>;
+}

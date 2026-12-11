@@ -61,42 +61,42 @@ class FactBody(Body):
     line: int = Field(ge=1)
     quote: str = Field(min_length=1, max_length=10_000)
     statement: str = Field(min_length=1, max_length=10_000)
-    kind: Literal['fact', 'claim', 'proposal', 'inference', 'decision', 'preference'] = 'claim'
+    kind: Literal["fact", "claim", "proposal", "inference", "decision", "preference"] = "claim"
 
 
 class FactReview(Body):
     revision: int = Field(ge=1)
-    status: Literal['confirmed', 'rejected', 'archived']
+    status: Literal["confirmed", "rejected", "archived"]
     statement: str | None = Field(default=None, min_length=1, max_length=10_000)
     reason: str = Field(min_length=1, max_length=2000)
 
 
 class TaskBody(Body):
     title: str = Field(min_length=1, max_length=500)
-    kind: Literal['owner', 'human', 'assessment'] = 'owner'
+    kind: Literal["owner", "human", "assessment"] = "owner"
     assignee_id: str | None = Field(default=None, max_length=128)
     due_at: datetime | None = None
     source_id: str | None = Field(default=None, max_length=128)
     line: int | None = Field(default=None, ge=1)
-    quote: str = Field(default='', max_length=10_000)
+    quote: str = Field(default="", max_length=10_000)
 
 
 class TaskChange(Body):
     revision: int = Field(ge=1)
-    state: Literal['open', 'in_progress', 'waiting', 'deferred', 'reported_done', 'completed', 'canceled']
+    state: Literal["open", "in_progress", "waiting", "deferred", "reported_done", "completed", "canceled"]
     reason: str = Field(min_length=1, max_length=2000)
 
 
 class PersonBody(Body):
-    name: str = Field(min_length=1,max_length=200)
-    aliases: str = Field(default='',max_length=500)
+    name: str = Field(min_length=1, max_length=200)
+    aliases: str = Field(default="", max_length=500)
 
 
 class IdentityBody(Body):
-    provider: Literal['zalo'] = 'zalo'
-    account: str = Field(min_length=1,max_length=128)
-    external_id: str = Field(min_length=1,max_length=300)
-    person_id: str = Field(min_length=1,max_length=128)
+    provider: Literal["zalo"] = "zalo"
+    account: str = Field(min_length=1, max_length=128)
+    external_id: str = Field(min_length=1, max_length=300)
+    person_id: str = Field(min_length=1, max_length=128)
     is_owner: bool = False
     confirm_ownership: bool = False
 
@@ -154,65 +154,79 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     async def source(body: SourceBody, request: Request) -> dict[str, Any]:
         return await guarded(plugin.source(actor(request, body.project_id), body.model_dump()))
 
-    @router.get('/projects/{project_id}/sources')
-    async def list_sources(project_id: str, request: Request, q: str = '', page: int = 0):
+    @router.get("/projects/{project_id}/sources")
+    async def list_sources(project_id: str, request: Request, q: str = "", page: int = 0):
         return await guarded(memory.sources(actor(request, project_id), project_id, q=q, page=page))
 
-    @router.get('/projects/{project_id}/sources/{source_id}')
+    @router.get("/projects/{project_id}/sources/{source_id}")
     async def source_preview(project_id: str, source_id: str, request: Request, page: int = 0):
-        return await guarded(memory.evidence_preview(actor(request, project_id), project_id, source_id, page=page))
+        return await guarded(
+            memory.evidence_preview(actor(request, project_id), project_id, source_id, page=page)
+        )
 
-    @router.delete('/projects/{project_id}/sources/{source_id}')
+    @router.delete("/projects/{project_id}/sources/{source_id}")
     async def delete_source(project_id: str, source_id: str, request: Request, revision: int):
-        return await guarded(memory.delete_source(actor(request, project_id), project_id, source_id, revision))
+        return await guarded(
+            memory.delete_source(actor(request, project_id), project_id, source_id, revision)
+        )
 
-    @router.get('/projects/{project_id}/facts')
-    async def facts(project_id: str, request: Request, q: str = '', state: str = '', page: int = 0):
-        return await guarded(memory.facts(actor(request, project_id), project_id, q=q, status=state, page=page))
+    @router.get("/projects/{project_id}/facts")
+    async def facts(project_id: str, request: Request, q: str = "", state: str = "", page: int = 0):
+        return await guarded(
+            memory.facts(actor(request, project_id), project_id, q=q, status=state, page=page)
+        )
 
-    @router.post('/projects/{project_id}/facts', status_code=201)
+    @router.post("/projects/{project_id}/facts", status_code=201)
     async def propose_fact(project_id: str, body: FactBody, request: Request):
         return await guarded(memory.propose_fact(actor(request, project_id), project_id, body.model_dump()))
 
-    @router.patch('/projects/{project_id}/facts/{fact_id}')
+    @router.patch("/projects/{project_id}/facts/{fact_id}")
     async def review_fact(project_id: str, fact_id: str, body: FactReview, request: Request):
-        return await guarded(memory.review_fact(actor(request, project_id), project_id, fact_id, body.model_dump()))
+        return await guarded(
+            memory.review_fact(actor(request, project_id), project_id, fact_id, body.model_dump())
+        )
 
-    @router.get('/projects/{project_id}/facts/{fact_id}/history')
+    @router.get("/projects/{project_id}/facts/{fact_id}/history")
     async def fact_history(project_id: str, fact_id: str, request: Request):
-        return {'revisions':await guarded(memory.history(actor(request,project_id),project_id,fact_id))}
+        return {"revisions": await guarded(memory.history(actor(request, project_id), project_id, fact_id))}
 
-    @router.get('/people')
-    async def people(request: Request, q: str = '', page: int = 0):
-        return await guarded(people_service.people(actor(request),q,page))
+    @router.get("/people")
+    async def people(request: Request, q: str = "", page: int = 0):
+        return await guarded(people_service.people(actor(request), q, page))
 
-    @router.post('/people',status_code=201)
-    async def create_person(body: PersonBody,request: Request):
-        return await guarded(people_service.create(actor(request),body.name,body.aliases))
+    @router.post("/people", status_code=201)
+    async def create_person(body: PersonBody, request: Request):
+        return await guarded(people_service.create(actor(request), body.name, body.aliases))
 
-    @router.get('/identities')
+    @router.get("/identities")
     async def identities(request: Request, page: int = 0):
-        return await guarded(people_service.identities(actor(request),page))
+        return await guarded(people_service.identities(actor(request), page))
 
-    @router.post('/identities',status_code=201)
-    async def confirm_identity(body: IdentityBody,request: Request):
-        return await guarded(people_service.confirm(actor(request),body.model_dump()))
+    @router.post("/identities", status_code=201)
+    async def confirm_identity(body: IdentityBody, request: Request):
+        return await guarded(people_service.confirm(actor(request), body.model_dump()))
 
-    @router.delete('/identities/{identity_id}')
-    async def revoke_identity(identity_id:str,request:Request,revision:int):
-        return await guarded(people_service.revoke(actor(request),identity_id,revision))
+    @router.delete("/identities/{identity_id}")
+    async def revoke_identity(identity_id: str, request: Request, revision: int):
+        return await guarded(people_service.revoke(actor(request), identity_id, revision))
 
-    @router.post('/projects/{project_id}/tasks', status_code=201)
+    @router.post("/projects/{project_id}/tasks", status_code=201)
     async def create_task(project_id: str, body: TaskBody, request: Request):
-        return await guarded(work_service.create_task(actor(request, project_id), project_id, body.model_dump()))
+        return await guarded(
+            work_service.create_task(actor(request, project_id), project_id, body.model_dump())
+        )
 
-    @router.patch('/projects/{project_id}/tasks/{task_id}')
+    @router.patch("/projects/{project_id}/tasks/{task_id}")
     async def change_task(project_id: str, task_id: str, body: TaskChange, request: Request):
-        return await guarded(work_service.change_task(actor(request, project_id), project_id, task_id, body.model_dump()))
+        return await guarded(
+            work_service.change_task(actor(request, project_id), project_id, task_id, body.model_dump())
+        )
 
-    @router.get('/projects/{project_id}/tasks/{task_id}/timeline')
+    @router.get("/projects/{project_id}/tasks/{task_id}/timeline")
     async def task_timeline(project_id: str, task_id: str, request: Request):
-        return {'changes': await guarded(work_service.timeline(actor(request, project_id), project_id, task_id))}
+        return {
+            "changes": await guarded(work_service.timeline(actor(request, project_id), project_id, task_id))
+        }
 
     @router.get("/conversations")
     async def conversations(request: Request) -> dict[str, Any]:
@@ -229,7 +243,7 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         return {"items": await guarded(plugin.inbox(actor(request), state))}
 
     @router.get("/tasks")
-    async def tasks(request: Request, state: str = "") -> dict[str, Any]:
-        return {"tasks": await guarded(plugin.tasks(actor(request), state))}
+    async def tasks(request: Request, state: str = "", project_id: str | None = None) -> dict[str, Any]:
+        return {"tasks": await guarded(plugin.tasks(actor(request, project_id), state, project_id))}
 
     return router
