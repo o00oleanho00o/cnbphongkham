@@ -34,3 +34,4 @@ owner_dm_enabled = true
 reminders_enabled = true
 report_generation_enabled = true
 publications_enabled = true
+group_questions_enabled = true

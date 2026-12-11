@@ -219,7 +219,8 @@ class Publications:
             await ProjectBriefs(self.plugin).owner_on(actor, conn)
             rows = await self.rows(
                 conn,
-                """SELECT r.*,c.title current_title,c.channel current_channel,p.title current_project_title,
+                """SELECT r.*,(SELECT q.id FROM agent_rt.cnb_group_question q WHERE q.tenant_id=r.tenant_id
+              AND q.agent=r.agent AND q.publication_id=r.id) question_id,c.title current_title,c.channel current_channel,p.title current_project_title,
               e.body original_request FROM agent_rt.cnb_publication r LEFT JOIN agent_rt.cnb_conversation c
               ON (c.tenant_id,c.agent,c.id)=(r.tenant_id,r.agent,r.conversation_id) LEFT JOIN agent_rt.cnb_project p
               ON (p.tenant_id,p.agent,p.id)=(c.tenant_id,c.agent,c.project_id) LEFT JOIN agent_rt.cnb_event e
@@ -255,6 +256,15 @@ class Publications:
             raise CnbError(422, "Nội dung phải có từ1đến1000ký tự.")
         async with self.plugin.db.engine.begin() as conn:
             row = await self.row_on(conn, actor, pid, lock=True)
+            linked = await self.rows(
+                conn,
+                "SELECT id FROM agent_rt.cnb_group_question WHERE tenant_id=:tenant AND agent=:agent AND publication_id=:id",
+                {"id": pid},
+            )
+            if linked:
+                raise CnbError(
+                    409, "Câu hỏi theo dõi giữ nguyên người, nhóm và mã đối chiếu. Hủy trao đổi rồi tạo mới để sửa."
+                )
             self.editable(row, values["revision"])
             await self.origin_on(conn, actor, row)
             target = await self.target_on(conn, actor, values["conversation_id"])
@@ -278,6 +288,9 @@ class Publications:
         async with self.plugin.db.engine.begin() as conn:
             row = await self.row_on(conn, actor, pid, lock=True)
             self.editable(row, revision)
+            from .group_questions import GroupQuestions
+
+            await GroupQuestions(self.plugin, clock=self.clock).publication_guard_on(conn, actor, row)
             await self.origin_on(conn, actor, row)
             t = await self.target_on(conn, actor, row["conversation_id"])
             if not row["public_text"].strip():
@@ -319,6 +332,9 @@ class Publications:
         return {"id": pid, "revision": revision + 1, "preview": preview, "review_digest": digest}
 
     async def validate_on(self, conn, actor, row, *, lock=False):
+        from .group_questions import GroupQuestions
+
+        await GroupQuestions(self.plugin, clock=self.clock).publication_guard_on(conn, actor, row, lock=lock)
         await self.origin_on(conn, actor, row, lock=lock)
         t = await self.target_on(conn, actor, row["conversation_id"], lock=lock)
         p = row["preview"]
@@ -511,6 +527,17 @@ class PublicationWorker:
             row = await self.service.row_on(conn, actor, pid, lock=True)
             if row["status"] != "sending":
                 return {"status": row["status"]}
+            # Cancel tracking and send share the publication lock. Re-read the question after
+            # taking it; a cancellation may have committed while we acquired parent locks.
+            from .group_questions import GroupQuestions
+
+            try:
+                await GroupQuestions(self.plugin, clock=self.service.clock).publication_guard_on(
+                    conn, actor, row, lock=True
+                )
+            except CnbError:
+                await self.update_on(conn, pid, "canceled", "question_changed")
+                return {"status": "canceled"}
             if min(row["expires_at"], row["retain_until"]) <= self.service.clock():
                 await self.update_on(conn, pid, "expired", "approval_expired")
                 return {"status": "expired"}

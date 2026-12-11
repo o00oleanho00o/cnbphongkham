@@ -70,3 +70,19 @@ API/DB disposable: chỉ UID chủ đang có DM grant mới tạo draft từ ngu
 Browser fixture1920×1080: DMdraft xuất hiện đúng nhóm→Sửa & xem trước→đích/nội dung rõ; nút gửi disabled khi chưatick. Tick→sửa→reviewmới cần consentmới; reload giữ nội dung. Xác nhận→queued→provider_sent; Webdraft preview/hủy không gửi. Nămviewport1920×1080,1440×900,1280×720,1024×768,390×844 khôngdocumentoverflow; reader390 xếp đích dọc, consoleerrors[].
 
 Actual signed callback→real PostgreSQL/background worker→dedicated scoped GROUProute→fakeprovider: mỗiDM tạo1USERack, sauWebapproval gửi1GROUPmessage đúngg1 và nội dung đãduyệt. Caseđầu chủsửa nội dung, casecuối giữnguyên; tổng2USER+2GROUP, replay không tăng. Finalfixture schema bổsung riêng triggerprojectpolicy cuối, không chạy lạiSQL/checksum; freshfullsuite kiểmtracảmigrationcuối từđầu. Đây là protocolUATgiảlập; không gửiZalothật hoặc cấpgrantthật trongheartbeat. Chưa có scheduledgroupsend, tựchọntàiliệuriêngđểpháthành, gửi file, DMstaff hoặc boundedinterviewcase.
+## Bounded question cases — migration0017
+
+| Case | Thao tác và kết quả bắt buộc | Bằng chứng tự động |
+|---|---|---|
+| Q01 | Global switch tắt → không tạo/duyệt/gửi câu hỏi; bật bằng Web rõ ràng mới hoạt động | group_question_global_switch… |
+| Q02 | Chọn nhóm → tải UID cùng account → nháp → kiểm tra người/nhóm/text → tick → gửi1lần | review_send_reply_restart… + browser1920×1080 |
+| Q03 | Đúng UID bắt đầu bằng mã → kết quả riêng có event/time; báo xong vẫn là claim | review_send_reply_restart… |
+| Q04 | Sai UID/echo/mã ở giữa câu/mã không nội dung/timestamp cũ/sai nhóm → không nhận | sender_origin_marker_and_time… / late_or_other_group… |
+| Q05 | Replay/concurrent create/restart → một business request, một publication, không generic Proactive | create_is_idempotent… / review_send_reply_restart… |
+| Q06 | Hủy giữa validation và provider call → không gửi; hủy sau gửi chỉ dừng theo dõi | cancel_during_delivery_validation… / expiry_and_cancel… |
+| Q07 | UID thu hồi/sai account/quyền nhóm đổi/xóa source/retention ngắn lại → chặn gửi hoặc ẩn kết quả | wrong_account_and_revoked_identity… / source_deletion… / policy_change_and_retention… |
+| Q08 | Provider timeout → unknown, không retry/capture; engine stopped không tự mở lại | unknown_delivery… / stopped_engine… |
+| Q09 | Restart sau hạn: nhận tin đã đến đúng hạn, loại tin đến muộn | restart_after_deadline… / late_or_other_group… |
+| Q10 | CHAT-only/không auth/khác owner/extra owner field → không đọc hoặc sửa; câu hỏi không được sửa qua publication API | draft_is_immutable_and_http_is_owner_only |
+
+Các tên rút gọn trỏ đến `tests/group_question_cases.py`, chạy qua Integration trong `test_integration.py`. PostgreSQL và CaseEngine là thật trên DB disposable; provider Zalo trong test là fake. Browserfixture đã thử bước bật→chọn UID→nháp→reload→duyệt→signed observed reply→đọc nguồn→hủy nháp khác; chưa coi đây là live Zalo UAT. Các gate ngoài bảng vẫn giữ nguyên trạng thái trước.

@@ -49,7 +49,7 @@ def correlation(code: str) -> str:
 
 
 def notice(code: str) -> str:
-    return f"Bạn có thể trả lời kèm mã {correlation(code)}; phản hồi sẽ được chuyển riêng cho chủ tài khoản."
+    return f"Để phản hồi, bắt đầu tin nhắn bằng {correlation(code)} rồi một dấu cách và nội dung; phản hồi được chuyển riêng cho chủ tài khoản."
 
 
 def published_question(name: str, question: str, code: str) -> str:
@@ -57,4 +57,5 @@ def published_question(name: str, question: str, code: str) -> str:
 
 
 def matching_reply(body: str, code: str) -> bool:
-    return correlation(code).casefold() in body.casefold()
+    prefix = correlation(code).casefold() + " "
+    return body.lstrip().casefold().startswith(prefix) and bool(body.lstrip()[len(prefix) :].strip())

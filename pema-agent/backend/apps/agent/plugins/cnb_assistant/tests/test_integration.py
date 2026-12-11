@@ -24,6 +24,7 @@ from cnb_assistant.plugin import CnbPlugin
 from cnb_assistant.processing import ProcessingService
 from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
+from cnb_assistant.tests.group_question_cases import GroupQuestionCases
 from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.tests.project_brief_cases import ProjectBriefCases
 from cnb_assistant.tests.publication_cases import PublicationCases
@@ -42,6 +43,7 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
+    GroupQuestionCases,
     PublicationCases,
     OwnerDMCases,
     ReminderCases,
@@ -64,6 +66,10 @@ class Integration(
         ) as conn:
             conn.execute("CREATE SCHEMA agent_rt")
             conn.execute("SET search_path TO agent_rt")
+            conn.execute("CREATE TABLE agent_rt.agent_settings(tenant_id text,agent text)")
+            core = Path(__file__).parents[3] / "alembic" / "versions"
+            for name in ("0004_cases.sql", "0005_case_pending.sql"):
+                conn.execute((core / name).read_text(encoding="utf-8"))
             for migration in sorted((Path(__file__).parents[1] / "migrations").glob("*.sql")):
                 conn.execute(migration.read_text(encoding="utf-8"))
 

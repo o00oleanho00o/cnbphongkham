@@ -136,3 +136,12 @@ Theo dõi trạng thái trong cùng màn: bản nháp, chờ gửi, đang gửi,
 Bản xem trước có hiệu lực15phút, nháp cần duyệt trong24giờ, bản đã duyệt chỉ chờ tối đa2phút và cùng nhóm cách nhau ít nhất15giây. Chưa đặt lịch gửi nhóm tương lai. Thu hồi/đổi nhóm, quyền DM, dự án hoặc hết hạn sẽ chặn pending. Bản từ DM theo thời hạn lưu tin gốc và dự án; bản Web theo dự án. Đây là thông báo nguyên văn một lần; chưa có tự chọn tài liệu riêng để công bố, gửi file, nhắn riêng nhân viên hoặc hỏi người khác rồi báo chủ.
 
 Nâng cấp bằng build → migration runner chỉ thêm0016 → recreate assistant, giữ phiên/volumes. `publications_enabled` mặc địnhfalse ở plugin tổng quát, true ở dedicated profile. Không cần thay connector image: dùng scoped GROUP route hiện có cùng auth, allowlist và durable dedupe.
+### Hỏi một người trong nhóm và xem kết quả riêng (migration0017)
+
+Mở **Hỏi & theo dõi** ở menu CNB. Nếu công tắc chung đang tắt, bấm **Bật bộ theo dõi**; chờ trạng thái hoạt động cập nhật. Chọn nhóm đã bật tiếp nhận + trả lời còn thời hạn; chọn người từ danh sách UID đã xác minh cùng tài khoản Zalo trong **Con người**. Dấu “đã gặp trong nhóm” chỉ là lần nhận tin trước đó, không xác nhận thành viên hiện tại. Màn lấy tối đa200danh tính phù hợp.
+
+Nhập câu hỏi và thời gian chờ15phút/1giờ/4giờ/1ngày, tính từ khi tạo. Bấm **Tạo nháp & kiểm tra câu hỏi**. Xem kỹ tài khoản, mã nhóm, dự án, người/UID, hạn và nội dung. Cả nhóm sẽ đọc được câu hỏi. Tick xác nhận rồi bấm **Duyệt & gửi câu hỏi một lần**. Bản nháp không tự gửi và không sửa được người/mã/đích; hủy rồi tạo mới nếu cần đổi.
+
+Người được hỏi trả lời bằng mã đầu tin, ví dụ `[Q:AB12CD34] Phần kiểm thử đã xong, còn chờ xác nhận.`. Chỉ đúng UID trong đúng nhóm và trong hạn mới được chọn. Mở **Đọc phản hồi có nguồn** để xem nguyên văn, UID và thời gian. Kết quả là phát biểu chưa kiểm chứng; không tự hoàn tất việc hoặc xác nhận tri thức. Kết quả hiện lưu trên Web, chưa tự báo Zalo riêng. Chức năng chưa hỏi tiếp, nhắc lại hoặc DM nhân viên.
+
+**Dừng theo dõi** hủy câu hỏi còn chờ và ngừng chọn phản hồi; không thu hồi tin đã lên Zalo. Unknown cần kiểm tra nhóm, không tự gửi lại. Tối đa20trao đổi đang mở và2câu hỏi/người/24giờ. Nguồn/quyền/dự án thay đổi hoặc hết retention có thể làm kết quả không còn khả dụng. Cập nhật bằng migration runner trước khi recreate assistant; giữ volumes và phiên Zalo. Profile bật group_questions_enabled nhưng global cases_enabled vẫn do chủ thao tác trên Web, không tự bật khi nâng cấp.

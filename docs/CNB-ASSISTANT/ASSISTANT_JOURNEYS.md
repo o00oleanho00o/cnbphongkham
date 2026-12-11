@@ -73,3 +73,11 @@ Mỗi luồng kiểm tra ở1920×1080; responsive kiểm tra thêm1440×900,128
 - Trang LangGraph durable execution trả shell không có nội dung xác minh qua request đọc; không lấy làm bằng chứng hoặc lý do đổi framework. Case tiếp theo phải dùng existing case engine của repo.
 
 Research dùng URL công khai, không gửi transcript/UID/thông tin dự án ra query. Quyết định triển khai dựa trên contract sản phẩm và integration tests; tài liệu công nghệ không tự cấp quyền gửi tin.
+
+## Cập nhật bounded case — 12/12/2026 · migration0017
+
+Đơn vị đầu tiên là **Hỏi & theo dõi** trên Web: chủ chọn nhóm được phép, chọn người từ UID đã xác minh cùng tài khoản, nhập câu hỏi và hạn chờ 15phút–1ngày. Hệ thống tạo publication nháp; bản duyệt hiển thị tài khoản, mã nhóm, dự án, người/UID, hạn và nguyên nội dung. Chỉ thao tác chủ xác nhận audience rồi duyệt mới xếp gửi một lần. Câu hỏi giữ nguyên đích, người và mã; muốn sửa phải hủy rồi tạo mới.
+
+Người được hỏi cần bắt đầu phản hồi bằng `[Q:AB12CD34] ` rồi nội dung. Bộ theo dõi chỉ chọn một sự kiện inbound đúng UID/account/group/project, sau kết quả provider_sent và trước hạn; nguồn có timestamp thì cũng phải trong cửa sổ. Tin trích lại mã ở giữa câu, echo, thiếu nội dung, sai người/nhóm, gửi trước câu hỏi hoặc đến muộn không được chọn. Restart sau hạn vẫn xử lý được tin đã đến đúng hạn. Không nhận lời báo xong thành completed, không sửa fact/task tự động. Kết quả là claim riêng có UID, thời điểm và sự kiện gốc, không chép nội dung vào case history.
+
+Tái dùng CaseEngine thật với CodeNode; không TurnNode hoặc generic Proactive. Coordinator có advisory lock, engineID bền và deterministic key; case đã dừng không tự mở lại. Công tắc global cases_enabled vẫn mặc định tắt; chủ bật rõ ràng tại màn này qua endpoint settings chuẩn. Quyền group/identity/project thay đổi, xóa nguồn, hết retention, expiry, hủy hoặc unknown đều được kiểm tra lại. Unknown không tự gửi lại. Giới hạn20caseđang mở và2câu hỏi/người/24giờ. Kết quả lưu trên Web; gửi báo riêng Zalo, DM nhân viên, hỏi tiếp, nhắc lại và research tự động vẫn là gate tiếp theo.

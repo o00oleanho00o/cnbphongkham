@@ -19,6 +19,7 @@ from .connector_auth import ConnectorAdmin
 from .documents import DocumentService
 from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
+from .group_questions import GroupQuestions
 from .intake import IntakeService
 from .memory import MemoryService
 from .owner_access import OwnerAccess
@@ -274,9 +275,38 @@ class ReminderCancel(Body):
     revision: int = Field(ge=1)
 
 
+class GroupQuestionBody(Body):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    identity_id: str = Field(min_length=1, max_length=128)
+    question: str = Field(min_length=1, max_length=600)
+    wait_minutes: int = Field(default=1440, ge=15, le=1440)
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 def routes(plugin: CnbPlugin) -> APIRouter:
     router = APIRouter()
     publications = Publications(plugin)
+    questions = GroupQuestions(plugin)
+
+    @router.get("/group-questions/recipients")
+    async def question_recipients(request: Request, conversation_id: str):
+        return await guarded(questions.recipients(actor(request), conversation_id))
+
+    @router.get("/group-questions")
+    async def question_list(request: Request, page: int = 0):
+        return await guarded(questions.list(actor(request), page))
+
+    @router.post("/group-questions", status_code=201)
+    async def question_create(body: GroupQuestionBody, request: Request):
+        return await guarded(questions.create(actor(request), body.model_dump()))
+
+    @router.get("/group-questions/{question_id}/result")
+    async def question_result(question_id: str, request: Request):
+        return await guarded(questions.result(actor(request), question_id))
+
+    @router.post("/group-questions/{question_id}/cancel")
+    async def question_cancel(question_id: str, body: ReminderCancel, request: Request):
+        return await guarded(questions.cancel(actor(request), question_id, body.revision))
 
     @router.get("/publications/targets")
     async def publication_targets(request: Request):
