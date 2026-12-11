@@ -34,3 +34,5 @@ docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infr
 ```
 
 Source/migration/checkpoint: `docs/CNB-ASSISTANT/`. Không commit `.env`, database, Zalo credentials, dữ liệu thật. Backup/restore và live UAT là release gates còn mở, không suy diễn từ healthcheck.
+
+LAN: đặt CNB_BIND_HOST=0.0.0.0 trong .env rồi recreate assistant. Truy cập http://192.168.100.188:8091 từ máy cùng mạng; IP phụ thuộc máy host. Nếu Windows Firewall chặn, chỉ mở TCP 8091 cho LocalSubnet. PostgreSQL và connector không publish port.

@@ -36,7 +36,7 @@ services:
     environment:
       AGENT_DATABASE_URL: postgresql+psycopg://agent_rt_app:${CNB_APP_PASSWORD:?set CNB_APP_PASSWORD}@postgres:5432/cnb_assistant
     command: [agent, serve, --profile, agents/cnb-assistant, --home, /data, --host, 0.0.0.0, --port, "8088"]
-    ports: ["127.0.0.1:${CNB_PORT:-8091}:8088"]
+    ports: ["${CNB_BIND_HOST:-127.0.0.1}:${CNB_PORT:-8091}:8088"]
     volumes: [cnb-home:/data]
     read_only: true
     tmpfs: [/tmp:size=128m]
