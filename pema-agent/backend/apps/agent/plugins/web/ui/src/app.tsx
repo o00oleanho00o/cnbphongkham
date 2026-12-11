@@ -35,12 +35,16 @@ function Shell({ email }: { email: string }) {
   const route = useRoute();
   const contributions = useContributions();
   const [failed, setFailed] = useState<string[]>([]);
+  const [pluginsLoading, setPluginsLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
     loadPlugins()
-      .then(setFailed)
-      .catch(() => setFailed(["?"]));
+      .then((errors) => { if (active) setFailed(errors); })
+      .catch(() => { if (active) setFailed(["danh sách plugin"]); })
+      .finally(() => { if (active) setPluginsLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const pluginItems: NavItem[] = [...contributions].flatMap(([plugin, contribution]) =>
@@ -90,7 +94,14 @@ function Shell({ email }: { email: string }) {
             <Notice tone="warning">Không tải được trang của plugin: {failed.join(", ")}</Notice>
           </div>
         )}
-        {Page ? <Page /> : <Empty>Không có trang này (plugin đã tắt?).</Empty>}
+        {Page ? <Page /> : pluginsLoading && route.startsWith("/p/") ? (
+          <p role="status" aria-live="polite" aria-busy="true">Đang tải trang và chức năng của bạn…</p>
+        ) : (
+          <div className="space-y-3">
+            <Empty>{failed.length ? "Trang chưa tải được. Bạn có thể tải lại hoặc chọn mục khác trong menu." : "Trang này không có hoặc plugin chưa được bật. Chọn một mục trong menu để tiếp tục."}</Empty>
+            <Button variant="secondary" onClick={() => window.location.reload()}>Tải lại trang</Button>
+          </div>
+        )}
       </main>
     </div>
   );
