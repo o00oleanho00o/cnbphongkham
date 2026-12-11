@@ -1,0 +1,30 @@
+# CNB Assistant — kiểm thử hành trình sử dụng
+
+Viewport mục tiêu: 1920×1080. Các test tự động/API dùng dữ liệu tổng hợp và DB disposable. Live được user cho phép chỉ đọc/gửi nhóm **AgentTest**, không nhóm khác. Không commit ID, nội dung hay screenshot thật. PASS cần UI/API + state thực; build không phải E2E.
+
+| Case | Hành trình | Điều kiện đạt | Baseline / hiện trạng |
+|---|---|---|---|
+| UX01 | Mở workspace với một project, reload và đổi tab | Có scope rõ, nhớ lựa chọn hợp lệ, không ghi nhầm project | Synthetic PASS: scope auto chọn/nhớ sau reload |
+| UX02 | Dự án → tạo/sửa retention/đổi project/archive | CRUD persisted, project archived không nhận tin; create không đặt ở My Day | Synthetic create PASS; edit/archive pending |
+| UX03 | My Day → việc cần xử lý → mở đúng project/task | Counts thật, quá hạn/chờ xác nhận, không tạo project lạc chỗ | API counts PASS; browser navigation/empty state checked, task handoff pending |
+| UX04 | Tài khoản Zalo → trạng thái phiên → danh sách nhóm | Không nhập ID thủ công; discovery chỉ metadata; giữ phiên qua restart | PASS slice trước |
+| UX05 | Tìm AgentTest → project → listen/reply → lưu | Lưu & sync một lần, revoke fail closed, không nhóm khác | Synthetic PASS; live policy chưa chạy |
+| UX06 | Danh bạ/người đã nhắn → chọn UID → liên kết person | Hiện tên + account namespace + UID, owner checkbox gate, không tự grant | Synthetic danh bạ/roster + UID consent/owner singleton PASS; live roster pending |
+| UX07 | Hội thoại nhóm → tin mới → người gửi → định danh | Read scope đúng, attribution đổi sau link, không giả lịch sử cũ | FAIL baseline UI |
+| UX08 | Nhập TXT/dán → preview → chọn dòng → đề xuất fact → xác nhận | Quote nguyên văn đúng nguồn/dòng; knowledge persisted | Synthetic source→select line→confirmed fact→duplicate PASS |
+| UX09 | Tri thức → search/filter → lịch sử/sửa | Owner correction wins, source/history reachable | PARTIAL baseline |
+| UX10 | Chat → hỏi kiến thức → theo dõi tool/source | Dùng fact confirmed đúng project, lỗi model rõ | PARTIAL baseline |
+| UX11 | Chat → follow-up → reload → chat mới → chọn lịch sử | History persisted, không lẫn owner/project, không mất chat sau reload | API history/dedupe/redaction PASS; browser failed-turn/history/scope PASS, live model pending |
+| UX12 | Person → task có người thực hiện → báo xong → owner xác nhận | Tên người hiện rõ, reported_done khác completed; timeline persisted | API PASS; UI cần E2E |
+| UX13 | Source promise → commitment → review/history | Không tạo cam kết mới/outbound; bằng chứng và lý do | API PASS; UI pending |
+| UX14 | Request → Action Inbox → quyết định | Không tự gửi giao việc/cam kết; revision/conflict | API PASS; UI pending |
+| UX15 | Task/fact thay đổi → báo cáo invalidated → regenerate | Không đọc snapshot cũ; scope và version đúng | Synthetic PASS slice trước |
+| UX16 | AgentTest live → gửi/nhận test → UI hội thoại | Provider ack riêng với delivered/read, ingress real không giả fixture | Chưa chạy |
+| UX17 | Scope/security failures | Customer/unauth/cross-project/expired/revoked/duplicate denied | API suites PASS; bổ sung flows mới |
+| UX18 | Toàn bộ navigation, lỗi/empty/loading tại 1920×1080 | Không dead end/overflow; nhãn Việt, bước tiếp theo rõ | Đang audit |
+
+Ghi kết quả/chính xác lệnh/counts/giới hạn tại TEST_REPORT. Bảng này là checklist, không phải tất cả case đã pass.
+
+## UX19 — Owner chung toàn workspace
+
+PASS API + browser1920×1080: một hồ sơ chủ, profile persisted và giống nhau qua hai project; màn settings/people ẩn scope project; UID cần xác nhận, các nick owner khóa về cùng person, concurrent khác person trả409. Giữ hồ sơ sau revoke. Tài liệu mô tả giới hạn DM/persona nhóm rõ. Không tự xác minh UID từ tên.

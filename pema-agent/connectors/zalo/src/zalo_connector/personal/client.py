@@ -298,6 +298,13 @@ class BridgeAccountApi:
             "GET", self._path("groups"), params={"offset": str(offset)}
         )
 
+    async def group_members(self, thread_id: str, offset: int = 0) -> JsonObject:
+        return await self._client.request(
+            "GET",
+            self._path("group-members"),
+            params={"thread_id": thread_id, "offset": str(offset)},
+        )
+
     async def accept_friend_request(self, uid: str) -> None:
         await self._client.request("POST", self._path("friends/accept"), {"uid": uid})
 

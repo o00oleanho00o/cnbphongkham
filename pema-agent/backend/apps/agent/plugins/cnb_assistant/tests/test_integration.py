@@ -514,6 +514,157 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(failed.exception.status, 403)
 
+    async def test_saved_owner_chat_survives_readback_and_dedupes_without_cross_scope(self):
+        from cnb_assistant.owner_conversations import OwnerConversations
+
+        chat = OwnerConversations(self.plugin)
+        sid = (await chat.create(self.owner, self.project["id"]))["id"]
+        first = await chat.ask(
+            self.owner,
+            self.project["id"],
+            sid,
+            "Xin chào",
+            "request-001",
+            model=ScriptedModel([reply("Chào chủ workspace.")]),
+        )
+        self.assertEqual(first["text"], "Chào chủ workspace.")
+        duplicate = await chat.ask(
+            self.owner, self.project["id"], sid, "Xin chào", "request-001", model=ScriptedModel([])
+        )
+        self.assertTrue(duplicate["duplicate"])
+        saved = await OwnerConversations(self.plugin).turns(self.owner, self.project["id"], sid)
+        self.assertEqual(len(saved["turns"]), 1)
+        self.assertEqual(saved["turns"][0]["answer"], "Chào chủ workspace.")
+        await chat.ask(
+            self.owner,
+            self.project["id"],
+            sid,
+            "Tiếp tục câu trước",
+            "request-002",
+            model=ScriptedModel([reply("Đang ở cùng một cuộc trò chuyện.")]),
+        )
+        self.assertEqual(len((await chat.turns(self.owner, self.project["id"], sid))["turns"]), 2)
+        for actor, project in [
+            (ActorContext("someone-else", "owner"), self.project["id"]),
+            (self.owner, "other-project"),
+            (ActorContext("customer", "customer"), self.project["id"]),
+        ]:
+            with self.assertRaises(CnbError):
+                await chat.turns(actor, project, sid)
+
+    async def test_source_deletion_redacts_persisted_chat(self):
+        from cnb_assistant.owner_conversations import OwnerConversations
+
+        source = await self.plugin.source(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "title": "Synthetic source",
+                "body": "Synthetic private fact",
+                "format": "text",
+            },
+        )
+        chat = OwnerConversations(self.plugin)
+        sid = (await chat.create(self.owner, self.project["id"]))["id"]
+        await chat.ask(
+            self.owner,
+            self.project["id"],
+            sid,
+            "Nhắc lại nguồn",
+            "request-delete",
+            model=ScriptedModel([reply("Synthetic private fact")]),
+        )
+        await MemoryService(self.plugin).delete_source(self.owner, self.project["id"], source["id"], 1)
+        turns = (await chat.turns(self.owner, self.project["id"], sid))["turns"]
+        self.assertEqual(turns[0]["status"], "redacted")
+        self.assertEqual(turns[0]["answer"], "")
+        self.assertEqual(turns[0]["question"], "")
+
+    async def test_global_owner_profile_is_private_and_revision_guarded(self):
+        from cnb_assistant.assistant_profile import DEFAULTS, AssistantProfile
+
+        service = AssistantProfile(self.plugin)
+        values = {**DEFAULTS, "owner_name": "Synthetic owner", "private_context": "owner-private-only"}
+        saved = await service.save(self.owner, values)
+        self.assertEqual(saved["revision"], 1)
+        other_project = await self.plugin.create_project(self.owner, {"title": "Another project"})
+        scoped = ActorContext(self.owner.subject, "owner", project_id=other_project["id"])
+        self.assertEqual(await service.get(scoped), saved)
+        updated = await service.save(scoped, {**values, "revision": 1, "owner_role": "Operator"})
+        self.assertEqual((await service.get(self.owner))["owner_role"], "Operator")
+        self.assertEqual(updated["revision"], 2)
+        with self.assertRaises(CnbError):
+            await service.save(self.owner, values)
+        public = await service.public(self.owner.subject)
+        self.assertNotIn("owner_name", public)
+        self.assertNotIn("owner-private-only", str(public))
+        with self.assertRaises(CnbError):
+            await service.get(ActorContext("customer", "customer"))
+        for action in (
+            service.get(ActorContext("other-admin", "owner")),
+            service.save(ActorContext("other-admin", "owner"), values),
+        ):
+            with self.assertRaises(CnbError) as forbidden:
+                await action
+            self.assertEqual(forbidden.exception.status, 403)
+
+    async def test_workspace_has_one_owner_across_projects_accounts_and_revocation(self):
+        people = PeopleService(self.plugin)
+        person = await people.create(self.owner, "Workspace owner")
+        other = await people.create(self.owner, "Same display name is not authority")
+        values = {
+            "provider": "zalo",
+            "account": "account-a",
+            "external_id": "uid-a",
+            "person_id": person["id"],
+            "is_owner": True,
+            "confirm_ownership": True,
+        }
+        first = await people.confirm(self.owner, values)
+        scoped = ActorContext(self.owner.subject, "owner", project_id="another-project")
+        second = await people.confirm(scoped, {**values, "account": "account-b", "external_id": "uid-b"})
+        state = await people.workspace_owner(scoped)
+        self.assertEqual(state["scope"], "workspace")
+        self.assertEqual(state["owner"]["person_id"], person["id"])
+        self.assertEqual(len(state["identities"]), 2)
+        with self.assertRaises(CnbError) as conflict:
+            await people.confirm(scoped, {**values, "person_id": other["id"], "external_id": "uid-other"})
+        self.assertEqual(conflict.exception.status, 409)
+        for identity in (first, second):
+            await people.revoke(self.owner, identity["id"], 1)
+        state = await people.workspace_owner(self.owner)
+        self.assertEqual(state["identities"], [])
+        self.assertEqual(state["owner"]["person_id"], person["id"])
+        # Revoking a compromised UID does not create a different owner for a project.
+        await people.confirm(scoped, {**values, "external_id": "replacement-uid"})
+        with self.assertRaises(CnbError):
+            await people.workspace_owner(ActorContext("customer", "customer"))
+
+    async def test_concurrent_owner_verifications_cannot_create_two_owners(self):
+        people = PeopleService(self.plugin)
+        persons = [await people.create(self.owner, name) for name in ("Candidate A", "Candidate B")]
+        results = await asyncio.gather(
+            *[
+                people.confirm(
+                    self.owner,
+                    {
+                        "provider": "zalo",
+                        "account": "account-a",
+                        "external_id": f"uid-{n}",
+                        "person_id": person["id"],
+                        "is_owner": True,
+                        "confirm_ownership": True,
+                    },
+                )
+                for n, person in enumerate(persons)
+            ],
+            return_exceptions=True,
+        )
+        self.assertEqual(sum(isinstance(result, dict) for result in results), 1)
+        conflicts = [result for result in results if isinstance(result, CnbError)]
+        self.assertEqual([result.status for result in conflicts], [409])
+        self.assertEqual(len((await people.workspace_owner(self.owner))["identities"]), 1)
+
     async def test_group_reply_expiry_and_flood_budget_fail_closed(self):
         from cnb_assistant.group_replies import GroupReplies
 
@@ -1127,6 +1278,33 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await client.get("/dashboard", headers={"Authorization": "Bearer owner"})).status_code, 200
             )
+            for path in ("/assistant-profile", "/workspace-owner"):
+                self.assertEqual((await client.get(path)).status_code, 401)
+                self.assertEqual(
+                    (await client.get(path, headers={"Authorization": "Bearer chat"})).status_code, 401
+                )
+                self.assertEqual(
+                    (await client.get(path, headers={"Authorization": "Bearer owner"})).status_code, 200
+                )
+            from cnb_assistant.assistant_profile import DEFAULTS
+
+            self.assertEqual(
+                (
+                    await client.put(
+                        "/assistant-profile",
+                        headers={"Authorization": "Bearer owner"},
+                        json={**DEFAULTS, "project_id": self.project["id"]},
+                    )
+                ).status_code,
+                422,
+            )
+            saved_profile = await client.put(
+                "/assistant-profile",
+                headers={"Authorization": "Bearer owner"},
+                json={**DEFAULTS, "owner_name": "Synthetic shared owner"},
+            )
+            self.assertEqual(saved_profile.status_code, 200, saved_profile.text)
+            self.assertEqual(saved_profile.json()["revision"], 1)
             self.assertEqual((await client.get(f"/projects/{self.project['id']}/activity")).status_code, 401)
             self.assertEqual(
                 (

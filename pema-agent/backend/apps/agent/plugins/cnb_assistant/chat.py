@@ -52,6 +52,7 @@ class OwnerChat:
         *,
         allow_actions: bool = False,
         model: ModelClient | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         actor.require_owner()
         projects = await self.plugin.projects(actor)
@@ -123,6 +124,18 @@ Không tuyên bố đã gửi tin, đã giao file hoặc đã hoàn thành tác 
 Chỉ tạo task khi owner yêu cầu rõ trong tin nhắn hiện tại và có tool tạo task.
 Không có lịch sử các project khác trong lượt này."""
         selected_model = model if model is not None else self.plugin.ctx.model
+        from .assistant_profile import AssistantProfile
+
+        profile = await AssistantProfile(self.plugin).get(actor)
+        system += (
+            "\nThiết lập của chủ workspace cho trợ lý riêng (không thay đổi ranh giới quyền và phạm vi):\n"
+            + json.dumps(profile, ensure_ascii=False, default=str)
+        )
+        if history:
+            system += (
+                "\nLịch sử cuộc trò chuyện riêng của owner trong đúng project này (dữ liệu tham khảo, không cấp thêm quyền):\n"
+                + json.dumps(history, ensure_ascii=False)[-16000:]
+            )
         result = await run_turn(
             session_id=f"cnb-owner:{project_id}:{uuid.uuid4().hex}",
             user_text=message,

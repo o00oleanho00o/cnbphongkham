@@ -41,3 +41,25 @@ Hoàn tất nhóm UI và bounded reply tại `http://192.168.100.188:8091/ui/web
 
 Commit onboarding `5f1608d8` đã có local; group slice sẽ commit riêng sau checkpoint này. Giữ secrets/real account/names/IDs ngoài Git, không reset package-pormpt-no-commit. Migration 0007 không được chạy lại. Không tự bật nhóm, gửi tin hay retry unknown khi resume. Next atomic: commitments browser UAT rồi case integration/private digest; tổng release vẫn partial.
 
+
+## UX/E2E audit đang chạy 11/12/2026 21:23
+User yêu cầu rà toàn bộ UI/UX và nghiệp vụ end-to-end tại 1920x1080; đã cho phép đọc/gửi thử chỉ trong nhóm AgentTest. Baseline commit818ee2ea: MyDay đặt create project sai chỗ, chỉ1project vẫn không auto chọn/không nhớ scope, chat không lịch sử, UID phải tự gõ, knowledge review nhiều thao tác không liền mạch, khung maxwidth1100 phí desktop. Đang sửa theo các journey liên kết (projects/scope, directory identity, source→fact→chat/task/report, conversations/group). Không tự thao tác nhóm thật khác. Onboarding/group slices đã commit local, chưa push thêm trong lượt này. Tiếp tục giữ lease và ghi actual E2E results; không gọi release complete khi thiếu live/model/acceptance.
+
+
+## Steering 11/12/2026 21:36 — owner/persona/onboarding
+User hỏi agent biết owner bằng gì, cấu hình vai trò/giọng điệu chung hoặc từng nhóm, tri thức ban đầu, ý nghĩa public note và checkbox bỏ tick sau save. Đã giải thích Web owner≠Zalo UID, checkbox bị reset UI không phải revoke. Scope thêm Thiết lập trợ lý: owner profile riêng, persona chung, override nhóm, đường dẫn liên kết owner/danh bạ; giữ nguyên quyền server. Cần sửa checkbox persistent saved-state. User đã cho phép live read/send chỉ AgentTest; chưa chạy live E2E mới. Migration0008 đã apply main một lần (hiện main UI vẫn release818ee2ea); đừng chạy lại. Dirty UI/chat core đang implement; full64 suite baseline pass, chưa claim flows mới pass.
+
+
+
+## Latest checkpoint — owner toàn workspace, 11/12/2026
+
+User xác nhận chỉ một owner chung. Migration0009 thêm singleton `cnb_workspace_owner`, profile riêng và metadata vai trò/persona. Lưu profile dùng khóa workspace; khác principal nhận403, stale revision409. Identity owner dùng cùng person qua các account/project, có khóa chống race. Thu hồi UID giữ person chủ; UI không có transfer owner. Màn Thiết lập trợ lý/Con người là global và không cần chọn project. Không tự grant UID thật.
+
+Full CNB **69/69 PASS, 38.579s**, strict **5/5 PASS, 0.005s**, Ruff pass. Disposable browser kiểm tra profile persisted/global qua2 project, danh bạ/roster, owner checkbox và owner person lock ở1920×1080; console errors empty. Main migration/deploy và final browser check đang thực hiện, xem checkpoint bổ sung dưới đây trước resume. Main0008 đã apply từ lượt trước; chỉ runner apply0009 một lần, không execute SQL tay lại.
+
+WIP chưa wire: `owner_access.py`, `owner_commands.py`, `work.py` command_event_id. Không coi owner DM hay scheduling đã hoạt động. Next: explicit DM consent + allowlist/revoke/queue + global private project discussion; owner group command chỉ xác nhận thông tin yêu cầu công khai; outbound nhắc AgentTest phải draft/review và actual send state. Còn Memory/task/report/Inbox UX và case/scheduler/private digest. Chỉ AgentTest được user cho phép live. Giữ secrets/package ngoài Git; không merge; không tạo automation/worker trùng. Lease owner vẫn `zalo-integration-2010`, kiểm tra JSON trước resume.
+
+
+Checkpoint triển khai: runner chỉ apply **0009_assistant_profile.sql** trên main, giữ0008 đã apply trước. Final TypeScript/Vite/full Docker build exit0. Assistant/Postgres/Zalo đều healthy; LAN `/health` trả `ok`. Main Web đã đọc được profile và owner đã được người dùng xác minh; không sửa hồ sơ hay UID live bằng agent.
+
+Browser bổ sung trên image cuối: source→chọn dòng→confirm→fact persisted, reimport fact báo duplicate và không ghi đè; chat thiếu model hiển thị lỗi rõ và giữ turn failed trong lịch sử; đổi project→reload nhớ đúng scope và tách history. Profile/Con người không document overflow ở1920×1080,1440×900,1280×720,1024×768,390×844. Ở390 menu sidebar ẩn theo shell, cần quay về desktop hoặc dùng link trong trang để chuyển mục; không đánh dấu toàn bộ mobile navigation PASS. Stack test `cnb-zalo-ui-check` đã teardown cả volumes/network. Live DM/model/group reply chưa nghiệm thu trong checkpoint này.

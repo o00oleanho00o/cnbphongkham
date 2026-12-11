@@ -212,6 +212,30 @@ class ZaloLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(found.status_code, 200, found.text)
         self.assertEqual(found.json()["groups"], [{"thread_id": "g1", "name": "Synthetic group"}])
         self.assertNotIn("secret", found.text)
+        channel._api.group_members = AsyncMock(
+            return_value={
+                "people": [
+                    {
+                        "external_id": "synthetic-member",
+                        "display_name": "Synthetic member",
+                        "phone": "private-phone",
+                        "raw_roster": "private-roster",
+                    }
+                ],
+                "has_more": True,
+            }
+        )
+        members = await self.client.get("/connector/accounts/synthetic/groups/g1/members?offset=50")
+        self.assertEqual(members.status_code, 200, members.text)
+        self.assertEqual(
+            members.json(),
+            {
+                "people": [{"external_id": "synthetic-member", "display_name": "Synthetic member"}],
+                "has_more": True,
+            },
+        )
+        channel._api.group_members.assert_awaited_once_with("g1", 50)
+        self.assertNotIn("private-", members.text)
         body = {"delivery_id": "cnb-" + "a" * 64, "thread_id": "g1", "text": "Approved public fact"}
         channel.send = AsyncMock()
         with self.assertRaises(Exception):

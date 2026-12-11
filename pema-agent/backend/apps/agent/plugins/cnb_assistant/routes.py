@@ -11,6 +11,7 @@ from agent_app.auth import ADMIN, Principal
 from agent_app.plugins import PluginError
 from agentcore import ModelError
 
+from .assistant_profile import AssistantProfile
 from .chat import OwnerChat
 from .commitments import CommitmentService
 from .connector_auth import ConnectorAdmin
@@ -18,6 +19,7 @@ from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
 from .intake import IntakeService
 from .memory import MemoryService
+from .owner_conversations import OwnerConversations
 from .people import PeopleService
 from .plugin import CnbPlugin
 from .processing import ProcessingService
@@ -147,6 +149,10 @@ class ChatBody(Body):
     allow_actions: bool = False
 
 
+class SavedChatBody(ChatBody):
+    request_id: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class ReportBody(Body):
     period: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9:._-]+$")
 
@@ -154,6 +160,7 @@ class ReportBody(Body):
 class PersonBody(Body):
     name: str = Field(min_length=1, max_length=200)
     aliases: str = Field(default="", max_length=500)
+    role_label: Literal["staff", "customer", "partner", "stakeholder"] = "stakeholder"
 
 
 class IdentityBody(Body):
@@ -182,6 +189,20 @@ class GroupPolicyBody(Body):
     reply_note: str = Field(default="", max_length=8000)
     confirm_sharing: bool = False
     expires_days: int = Field(default=30, ge=1, le=90)
+    role_in_group: str = Field(default="", max_length=1000)
+    tone_in_group: Literal["inherit", "professional", "friendly", "concise"] = "inherit"
+
+
+class AssistantProfileBody(Body):
+    owner_name: str = Field(default="", max_length=100)
+    owner_role: str = Field(default="", max_length=300)
+    address_owner_as: str = Field(default="", max_length=100)
+    private_context: str = Field(default="", max_length=8000)
+    assistant_name: str = Field(default="CNB Assistant", min_length=1, max_length=80)
+    assistant_role: str = Field(default="Trợ lý điều hành cá nhân", min_length=1, max_length=2000)
+    tone: Literal["professional", "friendly", "concise"] = "professional"
+    private_instructions: str = Field(default="", max_length=5000)
+    revision: int = Field(ge=0)
 
 
 def routes(plugin: CnbPlugin) -> APIRouter:
@@ -223,6 +244,104 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/dashboard")
     async def dashboard(request: Request) -> dict[str, Any]:
         return await guarded(plugin.dashboard(actor(request)))
+
+    @router.get("/workspace-owner")
+    async def workspace_owner(request: Request):
+        return await guarded(people_service.workspace_owner(actor(request)))
+
+    @router.get("/assistant-profile")
+    async def assistant_profile(request: Request):
+        return await guarded(AssistantProfile(plugin).get(actor(request)))
+
+    @router.put("/assistant-profile")
+    async def save_assistant_profile(body: AssistantProfileBody, request: Request):
+        return await guarded(AssistantProfile(plugin).save(actor(request), body.model_dump()))
+
+    @router.get("/day")
+    async def my_day(request: Request, project_id: str = ""):
+        actor(request).require_owner()
+        tasks = await plugin._all(
+            """SELECT t.id,t.project_id,t.title,t.state,t.due_at,p.title project_title,x.name assignee_name
+          FROM agent_rt.cnb_task t JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(t.tenant_id,t.agent,t.project_id)
+          LEFT JOIN agent_rt.cnb_person x ON (x.tenant_id,x.agent,x.id)=(t.tenant_id,t.agent,t.assignee_id)
+          WHERE t.tenant_id=:tenant AND t.agent=:agent AND p.status='active' AND (:project='' OR t.project_id=:project)
+          AND t.state NOT IN ('completed','canceled') ORDER BY (t.state='reported_done') DESC,t.due_at NULLS LAST,t.created_at LIMIT 50""",
+            {"project": project_id},
+        )
+        return {"tasks": tasks, "counts": await plugin.dashboard(actor(request))}
+
+    @router.get("/projects/{project_id}/chats")
+    async def chat_sessions(project_id: str, request: Request):
+        return await guarded(OwnerConversations(plugin).sessions(actor(request, project_id), project_id))
+
+    @router.post("/projects/{project_id}/chats", status_code=201)
+    async def create_chat_session(project_id: str, request: Request):
+        return await guarded(OwnerConversations(plugin).create(actor(request, project_id), project_id))
+
+    @router.get("/projects/{project_id}/chats/{session_id}")
+    async def saved_chat(project_id: str, session_id: str, request: Request):
+        return await guarded(
+            OwnerConversations(plugin).turns(actor(request, project_id), project_id, session_id)
+        )
+
+    @router.post("/projects/{project_id}/chats/{session_id}/messages")
+    async def saved_chat_message(project_id: str, session_id: str, body: SavedChatBody, request: Request):
+        return await guarded(
+            OwnerConversations(plugin).ask(
+                actor(request, project_id),
+                project_id,
+                session_id,
+                body.message,
+                body.request_id,
+                allow_actions=body.allow_actions,
+            )
+        )
+
+    @router.get("/projects/{project_id}/conversation-messages")
+    async def conversation_messages(
+        project_id: str, request: Request, conversation_id: str = "", page: int = 0
+    ):
+        actor(request, project_id).require_owner()
+        rows = await plugin._all(
+            """SELECT e.id,e.conversation_id,c.title,e.sender_id,e.sender_name,e.body,e.origin,e.received_at,e.source_at,
+          p.name person_name,i.is_owner,r.status reply_status
+          FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+          LEFT JOIN agent_rt.cnb_identity i ON i.tenant_id=e.tenant_id AND i.agent=e.agent AND i.provider='zalo' AND i.account=substr(c.channel,6) AND i.external_id=e.sender_id
+          LEFT JOIN agent_rt.cnb_person p ON (p.tenant_id,p.agent,p.id)=(i.tenant_id,i.agent,i.person_id)
+          LEFT JOIN agent_rt.cnb_group_reply r ON (r.tenant_id,r.agent,r.event_id)=(e.tenant_id,e.agent,e.id)
+          WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.project_id=:project AND (:conversation='' OR e.conversation_id=:conversation)
+          ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET :offset""",
+            {"project": project_id, "conversation": conversation_id, "offset": max(0, page) * 50},
+        )
+        return {"messages": rows[:50], "has_more": len(rows) > 50, "page": max(0, page)}
+
+    @router.get("/identity-candidates")
+    async def identity_candidates(request: Request, account_id: str):
+        actor(request).require_owner()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "Account không hợp lệ.")
+        rows = await plugin._all(
+            """SELECT e.sender_id external_id,max(e.sender_name) display_name,count(*) message_count
+          FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+          WHERE e.tenant_id=:tenant AND e.agent=:agent AND c.channel=:channel AND e.sender_id<>'' AND e.origin='inbound'
+          GROUP BY e.sender_id ORDER BY max(e.received_at) DESC LIMIT 100""",
+            {"channel": "zalo-" + account_id},
+        )
+        return {"people": rows}
+
+    @router.get("/connector/accounts/{account_id}/friends")
+    async def account_friends(account_id: str, request: Request):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id):
+            raise HTTPException(422, "Account không hợp lệ.")
+        result = await guarded(
+            connector_admin.call(actor(request), "GET", "/friends/" + account_id + "/list")
+        )
+        return {
+            "people": [
+                {"external_id": p["user_id"], "display_name": p.get("display_name", "")}
+                for p in result[:1000]
+            ]
+        }
 
     @router.patch("/processing/settings")
     async def processing_settings(body: ProcessingBody, request: Request):
@@ -351,7 +470,7 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.post("/people", status_code=201)
     async def create_person(body: PersonBody, request: Request):
-        return await guarded(people_service.create(actor(request), body.name, body.aliases))
+        return await guarded(people_service.create(actor(request), body.name, body.aliases, body.role_label))
 
     @router.get("/identities")
     async def identities(request: Request, page: int = 0):
@@ -506,6 +625,20 @@ def routes(plugin: CnbPlugin) -> APIRouter:
                 {},
             )
         }
+
+    @router.get("/connector/accounts/{account_id}/groups/{thread_id}/members")
+    async def connector_group_members(account_id: str, thread_id: str, request: Request, offset: int = 0):
+        if (
+            not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,57}", account_id)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", thread_id)
+            or not 0 <= offset <= 10000
+        ):
+            raise HTTPException(422, "Account/group không hợp lệ.")
+        return await guarded(
+            connector_admin.call(
+                actor(request), "GET", f"/accounts/{account_id}/groups/{thread_id}/members?offset={offset}"
+            )
+        )
 
     @router.put("/connector/accounts/{account_id}/groups/{thread_id}")
     async def connector_group_policy(

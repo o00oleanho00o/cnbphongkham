@@ -433,6 +433,31 @@ def directory_routes(service: ZaloService) -> APIRouter:
             "has_more": bool(result.get("has_more")),
         }
 
+    @router.get("/accounts/{account_id}/groups/{thread_id}/members")
+    async def group_members(
+        account_id: AccountId,
+        thread_id: ZaloId,
+        offset: int = Query(default=0, ge=0, le=10000),
+    ):
+        try:
+            result = await running_api(account_id).group_members(thread_id, offset)
+        except ZaloBridgeError:
+            raise HTTPException(
+                503, "Không tải được thành viên nhóm. Kiểm tra kết nối rồi thử lại."
+            ) from None
+        return {
+            "people": [
+                {
+                    "external_id": str(p.get("external_id", "")),
+                    "display_name": str(p.get("display_name", ""))[:200],
+                }
+                for p in result.get("people", [])
+                if isinstance(p, dict)
+                and ZALO_ID_RULE.fullmatch(str(p.get("external_id", "")))
+            ][:50],
+            "has_more": bool(result.get("has_more")),
+        }
+
     return router
 
 

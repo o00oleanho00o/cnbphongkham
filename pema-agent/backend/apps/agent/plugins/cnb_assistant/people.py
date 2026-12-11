@@ -18,26 +18,43 @@ class PeopleService:
         self.plugin = plugin
         self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
 
+    async def workspace_owner(self, actor: ActorContext) -> dict[str, Any]:
+        actor.require_owner()
+        owners = await self.plugin._all(
+            """SELECT o.person_id,p.name FROM agent_rt.cnb_workspace_owner o
+          JOIN agent_rt.cnb_person p ON (p.tenant_id,p.agent,p.id)=(o.tenant_id,o.agent,o.person_id)
+          WHERE o.tenant_id=:tenant AND o.agent=:agent""",
+            {},
+        )
+        identities = await self.plugin._all(
+            """SELECT id,provider,account,external_id,revision FROM agent_rt.cnb_identity
+          WHERE tenant_id=:tenant AND agent=:agent AND is_owner ORDER BY account,id""",
+            {},
+        )
+        return {"owner": dict(owners[0]) if owners else None, "identities": identities, "scope": "workspace"}
+
     async def people(self, actor: ActorContext, q: str = "", page: int = 0) -> dict[str, Any]:
         actor.require_owner()
         rows = await self.plugin._all(
-            """SELECT id,name,aliases,revision FROM agent_rt.cnb_person
+            """SELECT id,name,aliases,role_label,revision FROM agent_rt.cnb_person
           WHERE tenant_id=:tenant AND agent=:agent AND (name ILIKE :q OR aliases ILIKE :q)
           ORDER BY name,id LIMIT 51 OFFSET :offset""",
             {"q": "%" + q[:200] + "%", "offset": max(0, page) * 50},
         )
         return {"people": rows[:50], "has_more": len(rows) > 50, "page": max(0, page)}
 
-    async def create(self, actor: ActorContext, name: str, aliases: str = "") -> dict[str, Any]:
+    async def create(
+        self, actor: ActorContext, name: str, aliases: str = "", role_label: str = "stakeholder"
+    ) -> dict[str, Any]:
         actor.require_owner()
         if not name.strip():
             raise CnbError(422, "Cần tên person.")
         person_id = uuid.uuid4().hex
         async with self.plugin.db.engine.begin() as conn:
             await conn.execute(
-                text("""INSERT INTO agent_rt.cnb_person(tenant_id,agent,id,name,aliases)
-              VALUES (:tenant,:agent,:id,:name,:aliases)"""),
-                {**self.scope, "id": person_id, "name": name.strip(), "aliases": aliases},
+                text("""INSERT INTO agent_rt.cnb_person(tenant_id,agent,id,name,aliases,role_label)
+              VALUES (:tenant,:agent,:id,:name,:aliases,:role)"""),
+                {**self.scope, "id": person_id, "name": name.strip(), "aliases": aliases, "role": role_label},
             )
             await self.plugin._audit(conn, actor, "person.created", "person", person_id)
         return {"id": person_id, "name": name.strip(), "revision": 1}
@@ -65,7 +82,29 @@ class PeopleService:
                 "is_owner": bool(values.get("is_owner", False)),
                 "id": identity_id,
                 "by": actor.subject,
+                "lock": f"{self.plugin.tenant}:{self.plugin.agent}:workspace-owner",
             }
+            if values.get("is_owner"):
+                await conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock, 0))"), params)
+                owner_person = (
+                    await conn.execute(
+                        text(
+                            "SELECT person_id FROM agent_rt.cnb_workspace_owner WHERE tenant_id=:tenant AND agent=:agent FOR UPDATE"
+                        ),
+                        params,
+                    )
+                ).scalar_one_or_none()
+                if owner_person and owner_person != values["person_id"]:
+                    raise CnbError(
+                        409,
+                        "Workspace chỉ có một chủ. Chọn cùng hồ sơ chủ đã xác minh; không tạo chủ riêng theo dự án.",
+                    )
+                if not owner_person:
+                    await conn.execute(
+                        text("""INSERT INTO agent_rt.cnb_workspace_owner(tenant_id,agent,person_id,confirmed_by)
+                      VALUES(:tenant,:agent,:person_id,:by)"""),
+                        params,
+                    )
             found = (
                 await conn.execute(
                     text("""SELECT id FROM agent_rt.cnb_identity WHERE tenant_id=:tenant AND agent=:agent

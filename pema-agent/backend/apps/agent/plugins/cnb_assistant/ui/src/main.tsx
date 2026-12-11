@@ -1,6 +1,8 @@
 import { CnbPage } from "./page";
 import { ZaloPage } from "./zalo-accounts";
 import { ZaloGroupsRoute } from "./zalo-groups";
+import { ProfilePage } from "./profile-page";
+import { PeoplePage } from "./people-page";
 import { sdk } from "./sdk";
 import "./style.css";
 
@@ -10,5 +12,7 @@ sdk.register("cnb_assistant", {
     {id: "cnb-assistant", title: "CNB Assistant", component: CnbPage},
     {id: "zalo", title: "Tài khoản Zalo", component: ZaloPage},
     {id: "zalo-groups", title: "Nhóm Zalo & trả lời", component: ZaloGroupsRoute},
+    {id: "profile", title: "Thiết lập trợ lý", component: ProfilePage},
+    {id: "people", title: "Con người", component: PeoplePage},
   ],
 });

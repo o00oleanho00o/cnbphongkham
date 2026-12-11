@@ -121,5 +121,20 @@ export function directoryRoutes(deps: AppDeps): Hono<AppEnv> {
     }
   });
 
+  app.get("/accounts/:id/group-members", async (c) => {
+    const resolved = resolveApi(c.req.param("id"));
+    if ("response" in resolved) return resolved.response;
+    const query = parseQuery(c, groupInfoQuerySchema);
+    if (!query.ok) return query.response;
+    const offset=Number(c.req.query("offset")||"0");
+    if(!Number.isInteger(offset)||offset<0||offset>10000)return fail("bad_request","invalid offset");
+    try {
+      const info=await resolved.api.getGroupInfo(query.data.thread_id);
+      const all=Array.from(new Set((info.gridInfoMap[query.data.thread_id]?.memVerList||[]).map(v=>v.split("_")[0]!).filter(v=>/^[A-Za-z0-9.-]{1,100}$/.test(v))));
+      const ids=all.slice(offset,offset+50);
+      const profiles=ids.length?(await resolved.api.getUserInfo(ids)).changed_profiles:{};
+      return ok({people:ids.map(id=>({external_id:id,display_name:profiles[id]?.displayName||profiles[id]?.zaloName||""})),has_more:all.length>offset+50});
+    }catch(err){return failFromThrown(err);}
+  });
   return app;
 }

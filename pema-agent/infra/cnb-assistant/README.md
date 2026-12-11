@@ -50,3 +50,12 @@ docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infr
 Source/migration/checkpoint: `docs/CNB-ASSISTANT/`. Không commit `.env`, database, Zalo credentials, dữ liệu thật. Backup/restore và live UAT là release gates còn mở, không suy diễn từ healthcheck.
 
 LAN: đặt CNB_BIND_HOST=0.0.0.0 trong .env rồi recreate assistant. Truy cập http://192.168.100.188:8091 từ máy cùng mạng; IP phụ thuộc máy host. Nếu Windows Firewall chặn, chỉ mở TCP 8091 cho LocalSubnet. PostgreSQL và connector không publish port.
+
+
+### Chủ workspace và hồ sơ trợ lý
+
+Mở **Thiết lập trợ lý** từ menu trái: nhập tên/vai trò/cách xưng hô/bối cảnh riêng và tên/vai trò/giọng điệu trợ lý, rồi **Lưu thiết lập chung**. Đây là một hồ sơ toàn workspace, không cần chọn project. Hồ sơ được dùng cho chat riêng trên Web; trả lời nhóm hiện vẫn lấy nguyên văn nội dung được duyệt, chưa áp dụng persona riêng cho nhóm.
+
+Mở **Con người** → chọn tài khoản trợ lý → **Lấy danh bạ Zalo**, hoặc tải nhóm rồi **Tải thành viên nhóm** → chọn đúng nick của bạn → tạo/chọn hồ sơ → tick **Đây là tài khoản của tôi** và xác nhận đã kiểm tra UID → **Xác nhận liên kết danh tính**. Tất cả nick owner phải cùng một hồ sơ chủ; không tạo chủ theo từng project. Thu hồi nick gỡ quyền nick đó, không xóa person chủ. Chưa có quy trình chuyển chủ sang người khác. Việc link UID chưa tự bật trả lời DM; luồng DM đang triển khai.
+
+Tri thức về dự án: chọn project → **Tài liệu** → nhập TXT/Markdown hoặc dán → lưu → chọn dòng gốc → xác nhận tri thức. Thông tin riêng không tự được chia sẻ ra nhóm. AI Chat lưu lịch sử riêng theo owner và project; menu Model cần cấu hình provider thật.
