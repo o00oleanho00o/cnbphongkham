@@ -1,0 +1,14 @@
+name = "cnb_assistant"
+version = "0.1.0"
+description = "CNB Assistant: scoped evidence, projects, people and reviewed work. Live sending disabled."
+api = 1
+max_body_kb = 1100
+
+[migrations]
+dir = "migrations"
+prefix = "cnb_"
+
+[ui]
+dir = "ui/dist"
+entry = "client.js"
+styles = ["ui.css"]

@@ -3,6 +3,12 @@ version = "0.1.0"
 description = "The one door for external connectors (Zalo, Facebook, Telegram ...): a connector gets a key here, registers its chat channels over the signed HTTP protocol of docs/CONNECTOR-PROTOCOL.md, pushes what it hears and carries out the replies. Knows no chat platform by name."
 api = 1
 
+[user_config.require_durable_ingress]
+type = "boolean"
+title = "Require durable CNB ingress"
+description = "Reject inbound/observed ACK until the scoped durable receiver accepts the event."
+default = false
+
 [ui]
 dir = "ui/dist"
 entry = "client.js"

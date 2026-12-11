@@ -15,4 +15,10 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
-Next atomic task: migration `cnb_`, scoped repository/services và owner-auth API; standalone Docker startup. Không push/merge, không live customer data. Không commit ZIP hoặc `.env`.
+## Checkpoint foundation
+
+- CNB chạy độc lập ở localhost:8091; migration cnb_ và profile web+cnb_assistant+connectors, không CRM/legacy KB/CV/memory.
+- API project create/edit có revision, conversation mapping, event store/dedupe, source import hash/private, dashboard counts/task/inbox reads. UI dashboard dùng API thật, tạo project được.
+- Opt-in connector durable receiver được await trước ACK; CNB bypass generic chat dispatcher; thiếu receiver fail closed. Clinic default giữ cũ.
+- Test isolated PostgreSQL: 10/10 PASS sau sửa nullable parameter; xem TEST_REPORT. Callback/security regressions đang bổ sung. R0.1 vẫn PARTIAL: strict capture và standalone Zalo auth/QR chưa triển khai, live disabled.
+- Next atomic task: chốt foundation checks/commit, rồi Context Studio + evidence/work review UI/API. Không push/merge, không live customer data. Không commit ZIP hoặc `.env`.

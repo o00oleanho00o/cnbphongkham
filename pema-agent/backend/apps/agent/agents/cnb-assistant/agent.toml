@@ -1,0 +1,27 @@
+[agent]
+name = "cnb-assistant"
+tools = ["get_datetime"]
+timezone = "Asia/Ho_Chi_Minh"
+failure_reply = "Chưa xử lý được yêu cầu. Vui lòng kiểm tra Action Inbox."
+
+[prompt]
+sections = ["identity", "rules", "tool_usage", "environment"]
+
+[memory]
+enabled = false
+
+[model]
+provider = "openai-compatible"
+model = ""
+base_url = ""
+
+[loop]
+max_steps = 5
+max_output_tokens = 2048
+max_turn_s = 120
+
+[plugins]
+enabled = ["web", "cnb_assistant", "connectors"]
+
+[plugins.connectors]
+require_durable_ingress = true

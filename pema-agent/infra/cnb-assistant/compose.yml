@@ -1,0 +1,60 @@
+name: cnb-assistant
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: cnb_assistant
+      POSTGRES_PASSWORD: ${CNB_PG_PASSWORD:?set CNB_PG_PASSWORD in .env}
+    volumes:
+      - cnb-postgres:/var/lib/postgresql/data
+    networks: [cnb]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d cnb_assistant"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: "no"
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: infra/docker/agent.Dockerfile
+    image: cnb-assistant-agent:local
+    environment:
+      AGENT_MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${CNB_PG_PASSWORD:?set CNB_PG_PASSWORD}@postgres:5432/cnb_assistant
+      AGENT_RT_APP_PASSWORD: ${CNB_APP_PASSWORD:?set CNB_APP_PASSWORD}
+    command: [sh, -c, "agent db bootstrap-role && alembic -c alembic.ini upgrade head && agent db bootstrap-role && agent db migrate-plugins"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [cnb]
+    restart: "no"
+
+  assistant:
+    image: cnb-assistant-agent:local
+    environment:
+      AGENT_DATABASE_URL: postgresql+psycopg://agent_rt_app:${CNB_APP_PASSWORD:?set CNB_APP_PASSWORD}@postgres:5432/cnb_assistant
+    command: [agent, serve, --profile, agents/cnb-assistant, --home, /data, --host, 0.0.0.0, --port, "8088"]
+    ports: ["127.0.0.1:${CNB_PORT:-8091}:8088"]
+    volumes: [cnb-home:/data]
+    read_only: true
+    tmpfs: [/tmp:size=128m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [cnb]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: "no"
+
+volumes:
+  cnb-postgres:
+  cnb-home:
+
+networks:
+  cnb:

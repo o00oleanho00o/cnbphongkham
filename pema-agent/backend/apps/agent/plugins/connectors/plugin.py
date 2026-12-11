@@ -28,6 +28,7 @@ from agentcore import PromptEnv, TurnInfo, TurnSection
 from agentcore.channels import ObservedMessage, valid_channel_name
 from agentcore.harness.hooks import ALLOW, Deny, HookContext, PreToolHook, ToolDecision
 from agentcore.messages import ToolUseBlock
+from plugin_kit.durable_ingress import DurableIngress
 
 from .channel import ChannelSettings, ConnectorChannel
 from .signing import new_key
@@ -64,6 +65,7 @@ class ConnectorsPlugin:
         self._disposers: dict[str, Disposer] = {}
         self._seen_written: dict[str, float] = {}
         self._lock = asyncio.Lock()
+        self._require_durable = bool(ctx.config.get("require_durable_ingress", False))
 
     def register(self) -> None:
         ctx = self._ctx
@@ -83,7 +85,9 @@ class ConnectorsPlugin:
             try:
                 sealed = self._ctx.encrypt(key)
             except PluginError as err:
-                raise ConnectorError(409, "Agent chưa có khóa bí mật để mã hóa (chạy bằng agent serve).") from err
+                raise ConnectorError(
+                    409, "Agent chưa có khóa bí mật để mã hóa (chạy bằng agent serve)."
+                ) from err
             await self._storage.put(
                 f"connector:{name}", {"key_sealed": sealed, "created_at": _now(), "revoked_at": None}
             )
@@ -219,6 +223,18 @@ class ConnectorsPlugin:
                 await self._storage.put(f"channel:{name}", {**row, "seen_at": _now()})
                 self._seen_written[name] = now
 
+    @property
+    def requires_durable_ingress(self) -> bool:
+        return self._require_durable
+
+    async def accept_durable(self, message: Any) -> dict[str, object]:
+        if not self.requires_durable_ingress:
+            return {"accepted": True, "skipped": True}
+        receiver = self._ctx.use("cnb-assistant", DurableIngress)
+        if receiver is None:
+            raise ConnectorError(503, "Required durable ingress is unavailable")
+        return await receiver.accept(message)
+
     def _install(self, name: str, settings: ChannelSettings) -> None:
         found = self._channels.get(name)
         if found is not None:
@@ -256,7 +272,11 @@ class ConnectorsPlugin:
             async with self._lock:
                 for name, row in await self._channel_rows():
                     connector = str(row.get("connector", ""))
-                    if name in self._channels or not valid_channel_name(name) or not owns_channel(connector, name):
+                    if (
+                        name in self._channels
+                        or not valid_channel_name(name)
+                        or not owns_channel(connector, name)
+                    ):
                         continue
                     if await self.key(connector) is None:
                         continue

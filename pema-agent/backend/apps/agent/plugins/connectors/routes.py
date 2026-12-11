@@ -128,7 +128,11 @@ def connector_hook_routes(plugin: ConnectorsPlugin) -> APIRouter:
         body = await request.body()
         name = connector_of(request.headers)
         key = await plugin.key(name) if name and NAME.match(name) else None
-        if name is None or key is None or not verify(key, request.headers, request.method, request.scope["path"], body):
+        if (
+            name is None
+            or key is None
+            or not verify(key, request.headers, request.method, request.scope["path"], body)
+        ):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unauthorized")
         if len(body) > MAX_BODY_BYTES:
             raise HTTPException(413, "body too large")
@@ -189,6 +193,23 @@ def connector_hook_routes(plugin: ConnectorsPlugin) -> APIRouter:
         await plugin.touch(name)
         if not body.text.strip():
             return {"ingress_id": None}  # nothing to answer; the connector may drop it
+        if plugin.requires_durable_ingress:
+            result = await plugin.accept_durable(
+                InboundMessage(
+                    channel=name,
+                    conversation_id=body.conversation_id,
+                    user_id=body.user_id,
+                    message_id=body.message_id,
+                    text=body.text,
+                    metadata={**body.metadata, "source_at": body.metadata.get("source_at", "")},
+                )
+            )
+            # CNB R0.1 is passive observation. Do not pass the event to the generic chat dispatcher.
+            return {
+                "ingress_id": result.get("event_id"),
+                "accepted": bool(result.get("accepted")),
+                "durable": True,
+            }
         try:
             ingress_id = await channel.handle_inbound(
                 InboundMessage(
@@ -214,6 +235,28 @@ def connector_hook_routes(plugin: ConnectorsPlugin) -> APIRouter:
         if plugin.channel_of(connector, name) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not registered")
         await plugin.touch(name)
+        if plugin.requires_durable_ingress:
+            result = await plugin.accept_durable(
+                ObservedMessage(
+                    channel=name,
+                    conversation_id=body.conversation_id,
+                    sender_id=body.sender_id,
+                    message_id=body.message_id,
+                    text=body.text,
+                    origin=body.origin,
+                    is_group=body.is_group,
+                    sender_name=body.sender_name,
+                    user_id=body.user_id,
+                    answered=body.answered,
+                    at=_moment(body.at),
+                    metadata={**body.metadata, "source_at": body.at},
+                )
+            )
+            return {
+                "accepted": bool(result.get("accepted")),
+                "durable": True,
+                "event_id": result.get("event_id"),
+            }
         await plugin.observe(
             ObservedMessage(
                 channel=name,

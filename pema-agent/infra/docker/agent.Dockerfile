@@ -17,24 +17,28 @@ COPY backend/apps/agent/plugins/skills/ui/package.json backend/apps/agent/plugin
 COPY backend/apps/agent/plugins/conversations/ui/package.json backend/apps/agent/plugins/conversations/ui/bun.lock conversations/ui/
 COPY backend/apps/agent/plugins/jev/ui/package.json backend/apps/agent/plugins/jev/ui/bun.lock jev/ui/
 COPY backend/apps/agent/plugins/connectors/ui/package.json backend/apps/agent/plugins/connectors/ui/bun.lock connectors/ui/
+COPY backend/apps/agent/plugins/cnb_assistant/ui/package.json backend/apps/agent/plugins/cnb_assistant/ui/bun.lock cnb_assistant/ui/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     cd web/ui && bun install --frozen-lockfile \
     && cd ../../knowledge/ui && bun install --frozen-lockfile \
     && cd ../../skills/ui && bun install --frozen-lockfile \
     && cd ../../conversations/ui && bun install --frozen-lockfile \
     && cd ../../jev/ui && bun install --frozen-lockfile \
-    && cd ../../connectors/ui && bun install --frozen-lockfile
+    && cd ../../connectors/ui && bun install --frozen-lockfile \
+    && cd ../../cnb_assistant/ui && bun install --frozen-lockfile
 COPY backend/apps/agent/plugins/web/ui web/ui
 COPY backend/apps/agent/plugins/knowledge/ui knowledge/ui
 COPY backend/apps/agent/plugins/skills/ui skills/ui
 COPY backend/apps/agent/plugins/conversations/ui conversations/ui
 COPY backend/apps/agent/plugins/jev/ui jev/ui
 COPY backend/apps/agent/plugins/connectors/ui connectors/ui
+COPY backend/apps/agent/plugins/cnb_assistant/ui cnb_assistant/ui
 # plugins first: the dashboard's stylesheet scans the other plugins' sources, their builds read the SDK types.
 RUN cd knowledge/ui && bun run build && cd ../../skills/ui && bun run build \
     && cd ../../conversations/ui && bun run build \
     && cd ../../jev/ui && bun run build \
     && cd ../../connectors/ui && bun run build \
+    && cd ../../cnb_assistant/ui && bun run build \
     && cd ../../web/ui && bun run build
 
 
@@ -93,6 +97,7 @@ COPY --from=ui /build/plugins/skills/ui/dist /app/backend/apps/agent/plugins/ski
 COPY --from=ui /build/plugins/conversations/ui/dist /app/backend/apps/agent/plugins/conversations/ui/dist
 COPY --from=ui /build/plugins/jev/ui/dist /app/backend/apps/agent/plugins/jev/ui/dist
 COPY --from=ui /build/plugins/connectors/ui/dist /app/backend/apps/agent/plugins/connectors/ui/dist
+COPY --from=ui /build/plugins/cnb_assistant/ui/dist /app/backend/apps/agent/plugins/cnb_assistant/ui/dist
 
 USER agent
 WORKDIR /app/backend/apps/agent

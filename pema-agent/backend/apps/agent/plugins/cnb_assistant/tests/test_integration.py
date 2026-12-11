@@ -1,0 +1,231 @@
+"""Real PostgreSQL tests in a disposable database on the CNB-only instance.
+
+Run via compose's migrate service with checkout/tests mounted. Never points to Clinic.
+"""
+
+from __future__ import annotations
+
+import os
+import unittest
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import psycopg
+from cnb_assistant.domain import ActorContext, CnbError, transition_task
+from cnb_assistant.plugin import CnbPlugin
+from cnb_assistant.routes import routes
+from fastapi import FastAPI
+from psycopg import sql
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from agent_app.auth import ADMIN, CHAT, Principal
+from agentcore.channels import InboundMessage, ObservedMessage
+
+
+class Integration(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        base = make_url(os.environ["AGENT_MIGRATION_DATABASE_URL"])
+        if base.database != "cnb_assistant" or base.host != "postgres":
+            raise RuntimeError("Tests require dedicated CNB compose postgres/cnb_assistant")
+        cls.db_name = "cnb_test_" + uuid.uuid4().hex
+        cls.maintenance_url = base.set(drivername="postgresql").render_as_string(hide_password=False)
+        with psycopg.connect(cls.maintenance_url, autocommit=True) as conn:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(cls.db_name)))
+        cls.test_url = base.set(database=cls.db_name).render_as_string(hide_password=False)
+        with psycopg.connect(
+            base.set(database=cls.db_name, drivername="postgresql").render_as_string(hide_password=False)
+        ) as conn:
+            conn.execute("CREATE SCHEMA agent_rt")
+            conn.execute("SET search_path TO agent_rt")
+            conn.execute(
+                (Path(__file__).parents[1] / "migrations/0001_foundation.sql").read_text(encoding="utf-8")
+            )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if not cls.db_name.startswith("cnb_test_"):
+            raise RuntimeError("Refusing to remove an unrecognized test database")
+        with psycopg.connect(cls.maintenance_url, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(cls.db_name)))
+
+    async def asyncSetUp(self) -> None:
+        self.engine = create_async_engine(self.test_url)
+        self.tenant = uuid.uuid4().hex
+        database = SimpleNamespace(engine=self.engine, tenant_id=self.tenant, agent="cnb-assistant")
+        self.plugin = CnbPlugin(SimpleNamespace(database=database))
+        self.owner = ActorContext("operator@example.test", "owner")
+        self.project = await self.plugin.create_project(
+            self.owner, {"title": "Dự án thử nghiệm", "retention_days": 30}
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.engine.dispose()
+
+    async def conversation(self, *, listen: bool = True, is_group: bool = True):
+        return await self.plugin.create_conversation(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "channel": "zalo-test",
+                "thread_id": "synthetic-group",
+                "is_group": is_group,
+                "listen": listen,
+            },
+        )
+
+    async def test_project_revision_conflict(self):
+        await self.plugin.update_project(self.owner, self.project["id"], {"title": "Đã sửa", "revision": 1})
+        with self.assertRaises(CnbError) as failed:
+            await self.plugin.update_project(
+                self.owner, self.project["id"], {"title": "Stale", "revision": 1}
+            )
+        self.assertEqual(failed.exception.status, 409)
+
+    async def test_unknown_group_and_dm_do_not_persist_bodies(self):
+        for group in (False, True):
+            result = await self.plugin.accept(
+                ObservedMessage(
+                    "zalo-test",
+                    "unknown-thread",
+                    "unknown",
+                    "m1",
+                    "PRIVATE UNKNOWN BODY",
+                    "inbound",
+                    is_group=group,
+                )
+            )
+            self.assertFalse(result["accepted"])
+        self.assertEqual(await self.plugin.events(self.owner), [])
+
+    async def test_disabled_conversation_is_not_collected(self):
+        await self.conversation(listen=False)
+        result = await self.plugin.accept(
+            ObservedMessage("zalo-test", "synthetic-group", "u1", "m1", "ignored", "inbound", is_group=True)
+        )
+        self.assertFalse(result["accepted"])
+
+    async def test_100_events_replay_and_restart_readback(self):
+        await self.conversation()
+        for number in range(100):
+            result = await self.plugin.accept(
+                ObservedMessage(
+                    "zalo-test",
+                    "synthetic-group",
+                    "u1",
+                    f"m{number}",
+                    f"Observation {number}",
+                    "inbound",
+                    is_group=True,
+                )
+            )
+            self.assertTrue(result["accepted"])
+        duplicate = await self.plugin.accept(
+            InboundMessage(
+                "zalo-test", "synthetic-group", "u1", "m12", "Observation 12", {"thread_type": "group"}
+            )
+        )
+        self.assertTrue(duplicate["duplicate"])
+        self.assertEqual(len(await self.plugin.events(self.owner, limit=100)), 100)
+        restarted = CnbPlugin(
+            SimpleNamespace(
+                database=SimpleNamespace(engine=self.engine, tenant_id=self.tenant, agent="cnb-assistant")
+            )
+        )
+        self.assertEqual(len(await restarted.events(self.owner, limit=100)), 100)
+
+    async def test_customer_cannot_read_owner_data_or_change_state(self):
+        customer = ActorContext("spoofed-owner-display-name", "customer", self.project["id"], "group")
+        for call in (
+            self.plugin.projects(customer),
+            self.plugin.events(customer),
+            self.plugin.tasks(customer),
+        ):
+            with self.assertRaises(CnbError) as failed:
+                await call
+            self.assertEqual(failed.exception.status, 403)
+
+    async def test_tenant_isolation(self):
+        other = CnbPlugin(
+            SimpleNamespace(
+                database=SimpleNamespace(engine=self.engine, tenant_id="different", agent="cnb-assistant")
+            )
+        )
+        self.assertEqual(await other.projects(self.owner), [])
+        with self.assertRaises(CnbError):
+            await other.create_conversation(
+                self.owner, {"project_id": self.project["id"], "channel": "zalo-other", "thread_id": "x"}
+            )
+
+    async def test_source_dedupe_and_private_default(self):
+        values = {
+            "project_id": self.project["id"],
+            "title": "Meeting",
+            "body": "Unknown: đề xuất, chưa xác nhận.",
+        }
+        first = await self.plugin.source(self.owner, values)
+        second = await self.plugin.source(self.owner, values)
+        self.assertEqual(first["id"], second["id"])
+        self.assertTrue(second["duplicate"])
+        async with self.engine.connect() as conn:
+            self.assertEqual(
+                (
+                    await conn.execute(
+                        text("SELECT visibility FROM agent_rt.cnb_source WHERE id=:id"), {"id": first["id"]}
+                    )
+                ).scalar_one(),
+                "private",
+            )
+
+    async def test_task_completion_guard(self):
+        with self.assertRaises(CnbError):
+            transition_task("open", "completed", self.owner, "shortcut")
+        with self.assertRaises(CnbError):
+            transition_task(
+                "reported_done", "completed", ActorContext("staff", "observer"), "staff says done"
+            )
+        transition_task("reported_done", "completed", self.owner, "owner verified evidence")
+
+    async def test_response_enable_is_blocked(self):
+        with self.assertRaises(CnbError) as failed:
+            await self.plugin.create_conversation(
+                self.owner,
+                {"project_id": self.project["id"], "channel": "zalo-test", "thread_id": "x", "respond": True},
+            )
+        self.assertEqual(failed.exception.status, 403)
+
+    async def test_http_auth_and_body_scope_forgery(self):
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def principal(request, call_next):
+            token = request.headers.get("authorization")
+            if token == "Bearer owner":
+                request.state.principal = Principal("operator@example.test", frozenset({ADMIN, CHAT}))
+            if token == "Bearer chat":
+                request.state.principal = Principal("apikey:fake", frozenset({CHAT}))
+            return await call_next(request)
+
+        app.include_router(routes(self.plugin))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+            self.assertEqual((await client.get("/projects")).status_code, 401)
+            self.assertEqual(
+                (await client.get("/projects", headers={"Authorization": "Bearer chat"})).status_code, 401
+            )
+            response = await client.post(
+                "/projects",
+                headers={"Authorization": "Bearer owner"},
+                json={"title": "forged", "tenant_id": "other"},
+            )
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(
+                (await client.get("/dashboard", headers={"Authorization": "Bearer owner"})).status_code, 200
+            )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
