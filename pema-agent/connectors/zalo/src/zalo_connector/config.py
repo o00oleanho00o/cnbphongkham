@@ -40,6 +40,7 @@ class Config:
     part_pause_s: tuple[float, float]
     """Random pause between the parts of one long reply (a personal account that sends parts back to back
     can be banned); (0, 0) sends at once."""
+    strict_admission: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Config:
@@ -76,4 +77,5 @@ class Config:
             poll_timeout_s=max(5, min(60, poll)),
             port=port,
             part_pause_s=(low, high),
+            strict_admission=read("STRICT_ADMISSION", "false").lower() in ("1", "true", "yes", "on"),
         )

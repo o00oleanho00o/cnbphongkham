@@ -65,6 +65,8 @@ class AccountConfig(_Model):
     label: str
     channel: ChannelKind
     enabled: bool = True
+    strict_admission: bool = False
+    listen_user_ids: list[GroupId] = Field(default_factory=list[GroupId], max_length=1000)
     allowlist: Allowlist = Field(default_factory=Allowlist)
     group_allowlist: GroupAllowlist = Field(default_factory=GroupAllowlist)
     group_require_mention: bool = True
@@ -130,6 +132,7 @@ class AccountCreate(_Model):
 class AccountUpdate(_Model):
     label: str | None = Field(default=None, min_length=1, max_length=100)
     enabled: bool | None = None
+    listen_user_ids: list[GroupId] | None = Field(default=None, max_length=1000)
     allowlist: Allowlist | None = None
     group_allowlist: GroupAllowlist | None = None
     group_require_mention: bool | None = None

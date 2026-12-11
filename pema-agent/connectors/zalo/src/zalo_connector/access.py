@@ -29,10 +29,14 @@ def _skip(reason: str) -> FilterDecision:
 def keeps_chat(account: AccountConfig, *, thread_id: str, is_group: bool) -> bool:
     """Is this chat one the account keeps conversations of: every one-to-one chat, and a group only when it is
     on the account's list. A group not on it is still answered when the account is asked in it."""
+    if account.strict_admission:
+        return thread_id in (account.listen_group_ids if is_group else account.listen_user_ids)
     return not is_group or thread_id in account.listen_group_ids
 
 
 def should_respond(account: AccountConfig, msg: ZaloInbound) -> FilterDecision:
+    if account.strict_admission and not keeps_chat(account, thread_id=msg.thread_id, is_group=msg.is_group):
+        return _skip("chat chưa được cho phép thu nội dung")
     if msg.is_self:
         return _skip("tin của chính bot")
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from .channels import OBSERVE, InboundMessage, ObservedMessage, Origin
@@ -52,6 +53,7 @@ def to_inbound(
     if msg.is_group and msg.sender_name:
         text = f"{msg.sender_name}: {text}"
     metadata = {"thread_type": THREAD_GROUP if msg.is_group else THREAD_USER}
+    metadata["source_at"] = source_time(msg.raw)
     if msg.sender_name:
         metadata["sender_name"] = msg.sender_name
     if msg.image_urls:
@@ -87,4 +89,19 @@ def to_observed(channel: str, msg: ZaloInbound, *, answered: bool) -> ObservedMe
         is_group=msg.is_group,
         sender_name=msg.sender_name,
         answered=answered and not msg.is_self,
+        metadata={"source_at": source_time(msg.raw)},
     )
+
+
+def source_time(raw: Mapping[str, Any]) -> str:
+    """Provider timestamp when present; an absent timestamp is never replaced by receipt time."""
+    value = raw.get("ts")
+    if value is None:
+        return ""
+    try:
+        seconds = float(value)
+        if seconds > 100_000_000_000:
+            seconds /= 1000
+        return datetime.fromtimestamp(seconds, UTC).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""

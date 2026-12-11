@@ -94,7 +94,9 @@ class ZaloService:
     ) -> None:
         self._config = config
         self._agent = agent
-        self.store = AccountStore(store, encrypt=seal.encrypt, decrypt=seal.decrypt)
+        self.store = AccountStore(
+            store, encrypt=seal.encrypt, decrypt=seal.decrypt, strict_admission=config.strict_admission
+        )
         self.contacts = ContactBook(store)
         self.groups = GroupNames(store)
         self.friend_requests = FriendRequests(store)

@@ -45,17 +45,25 @@ class AccountStore:
         *,
         encrypt: Callable[[str], str],
         decrypt: Callable[[str], str],
+        strict_admission: bool = False,
     ) -> None:
         self._storage = storage
         self._encrypt = encrypt
         self._decrypt = decrypt
+        self._strict_admission = strict_admission
 
     async def list(self) -> list[AccountConfig]:
-        return [AccountConfig.model_validate(value) for _, value in await self._storage.list(ACCOUNT)]
+        return [self._account(value) for _, value in await self._storage.list(ACCOUNT)]
 
     async def get(self, account_id: str) -> AccountConfig | None:
         value = await self._storage.get(ACCOUNT + account_id)
-        return None if value is None else AccountConfig.model_validate(value)
+        return None if value is None else self._account(value)
+
+    def _account(self, value: object) -> AccountConfig:
+        account = AccountConfig.model_validate(value)
+        if self._strict_admission:
+            account = account.model_copy(update={"strict_admission": True})
+        return account
 
     async def create(self, body: AccountCreate) -> AccountConfig:
         if await self.get(body.id) is not None:
@@ -73,6 +81,7 @@ class AccountStore:
             channel=body.channel,
             allowlist=allowlist,
             group_allowlist=group_allowlist,
+            strict_admission=self._strict_admission,
         )
         await self._save(account)
         return account

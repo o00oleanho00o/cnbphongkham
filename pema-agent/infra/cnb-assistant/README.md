@@ -19,7 +19,7 @@ Invoke-RestMethod http://localhost:8091/health
 docker compose --env-file pema-agent/infra/cnb-assistant/.env -f pema-agent/infra/cnb-assistant/compose.yml stop
 ```
 
-Chỉ mock/synthetic ingress được kiểm chứng. Zalo live/QR chưa gắn vào stack này. Chưa bật outbound; không tạo connector key thật hoặc thu dữ liệu khách hàng trước security gates/UAT. `respond=true` bị từ chối. Generic runtime không xử lý inbound CNB; durable receiver ghi allowed events trước ACK.
+Chỉ mock/synthetic ingress được kiểm chứng. Zalo live/QR chưa gắn vào stack này vì standalone connector owner auth/JWKS và live UAT chưa hoàn tất. Connector code có chế độ `STRICT_ADMISSION=true` cho deployment riêng; không bật bằng cách lấy credential Clinic. Chưa bật outbound; không tạo connector key thật hoặc thu dữ liệu khách hàng trước security gates/UAT. `respond=true` bị từ chối. Generic runtime không xử lý inbound CNB; durable receiver ghi allowed events trước ACK.
 
 Test integration (database tạm tự tạo/xóa, chỉ trong instance CNB):
 

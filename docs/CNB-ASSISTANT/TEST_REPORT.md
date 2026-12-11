@@ -37,3 +37,9 @@ Project scope correction: UI is split into project-selected tabs instead of sile
 - No browser error logs were observed (`dev.logs(error)` returned empty). Screenshots of actual Memory and Work states were visually inspected in the chat tool output. No screenshot file was exported to the repository; responsive viewport matrix remains NOT RUN.
 - The :8092 stack and its synthetic volumes are removed after this check. Main :8091 still requires owner setup; no default login was created there.
 - This is manual browser verification, not an automated browser-test count. It does not validate Zalo, LLM extraction, file upload, full pagination, backup or customer-facing retrieval.
+
+## Additional security checks
+
+CNB integration suite after deletion/correction/filter gates: **21/21 PASS**, 11.517s. Source deletion removes fact history, derived tasks and their inbox entries; fabricated quote/cross-project source read is rejected; duplicate extraction cannot overwrite owner correction; task filter and group/DM type mismatch fail closed.
+
+Connector opt-in strict admission added: `STRICT_ADMISSION=true` forces explicit listen DM/group lists before contacts, receipts, observer or outbox receive the body; legacy default unchanged. Synthetic connector suite: **5/5 PASS**, 0.008s, including absent/provider timestamp handling. No live Zalo call.

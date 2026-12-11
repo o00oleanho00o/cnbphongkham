@@ -135,6 +135,10 @@ class ZaloBotChannel:
         if msg is None:
             logger.debug("bot %s: update %s ignored", self.account.id, update.event_name)
             return
+        if self.account.strict_admission and not keeps_chat(
+            self.account, thread_id=msg.thread_id, is_group=msg.is_group
+        ):
+            return  # No body persistence or directory side effects for unauthorized chats.
         if self._heard is not None and not msg.is_self:
             await self._heard(msg)
         decision = should_respond(self.account, msg)

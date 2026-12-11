@@ -153,6 +153,10 @@ class ZaloPersonalChannel:
         if not msg.thread_id or not msg.sender_id or not msg.message_id:
             logger.warning("personal account %s: a message without ids was dropped", self.account.id)
             return
+        if self.account.strict_admission and not keeps_chat(
+            self.account, thread_id=msg.thread_id, is_group=msg.is_group
+        ):
+            return  # Before contacts, receipts, observation and the durable outbox.
         if msg.is_self:
             self._courtesy(self._owner_wrote(msg))
         else:
