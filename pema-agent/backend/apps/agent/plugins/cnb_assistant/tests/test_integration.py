@@ -1274,17 +1274,211 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(response["actions"]), 1)
         self.assertEqual(response["external_messages_sent"], 0)
         tools = [t.name for t in model.requests[0].tools]
-        self.assertEqual(set(tools), {"cnb_search", "cnb_work", "cnb_create_task"})
+        self.assertEqual(set(tools), {"cnb_search", "cnb_work", "cnb_read_source", "cnb_create_task"})
         self.assertEqual((await self.plugin.tasks(self.owner))[0]["title"], "Explicit owner task")
 
     async def test_owner_chat_read_only_and_customer_gate(self):
         model = ScriptedModel([reply("Chưa có đủ nguồn.")])
         await OwnerChat(self.plugin).chat(self.owner, self.project["id"], "Cho biết công việc", model=model)
-        self.assertEqual({t.name for t in model.requests[0].tools}, {"cnb_search", "cnb_work"})
+        self.assertEqual(
+            {t.name for t in model.requests[0].tools}, {"cnb_search", "cnb_work", "cnb_read_source"}
+        )
         with self.assertRaises(CnbError):
             await OwnerChat(self.plugin).chat(
                 ActorContext("spoof", "customer"), self.project["id"], "read", model=model
             )
+
+    async def test_document_reference_is_searchable_without_confirming_transcript(self):
+        from cnb_assistant.documents import DocumentService
+
+        source = await self.plugin.source(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "title": "Synthetic meeting",
+                "body": "[00:00] Unknown: Đề xuất quản lý nhập xuất tồn kho, chưa chốt.\n\n[00:20] Member: Cần kiểm tra số liệu.",
+            },
+        )
+        docs = DocumentService(self.plugin)
+        found = await docs.search(self.owner, self.project["id"], "nhap xuat ton kho")
+        self.assertTrue(found["passages"])
+        passage = found["passages"][0]
+        self.assertEqual(passage["source_id"], source["id"])
+        self.assertEqual(passage["status"], "reference_unverified")
+        self.assertEqual(
+            (await MemoryService(self.plugin).facts(self.owner, self.project["id"]))["facts"], []
+        )
+        self.assertEqual((await self.plugin.inbox(self.owner)), [])
+        await asyncio.gather(*(docs.ensure_project(self.owner, self.project["id"]) for _ in range(2)))
+        self.assertEqual(
+            len((await docs.search(self.owner, self.project["id"], "kho"))["passages"]),
+            len(found["passages"]),
+        )
+
+    async def test_document_reference_denies_customer_cross_project_and_tenant(self):
+        from cnb_assistant.documents import DocumentService
+
+        source = await self.plugin.source(
+            self.owner,
+            {"project_id": self.project["id"], "title": "Private doc", "body": "SYNTHETIC SECRET warehouse"},
+        )
+        docs = DocumentService(self.plugin)
+        other = await self.plugin.create_project(self.owner, {"title": "Other project"})
+        self.assertEqual((await docs.search(self.owner, other["id"], "warehouse"))["passages"], [])
+        with self.assertRaises(CnbError):
+            await docs.read(self.owner, other["id"], source["id"])
+        with self.assertRaises(CnbError):
+            await docs.search(ActorContext("customer", "customer"), self.project["id"], "warehouse")
+        different = CnbPlugin(
+            SimpleNamespace(
+                database=SimpleNamespace(engine=self.engine, tenant_id="other-tenant", agent="cnb-assistant")
+            )
+        )
+        self.assertEqual(
+            (await DocumentService(different).search(self.owner, self.project["id"], "warehouse"))[
+                "passages"
+            ],
+            [],
+        )
+
+    async def test_private_chat_retrieves_raw_document_and_persists_citations(self):
+        from cnb_assistant.owner_conversations import OwnerConversations
+
+        source = await self.plugin.source(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "title": "Synthetic transcript",
+                "body": "[00:01] Unknown: Đề xuất đối soát kho, chưa phải quyết định.",
+            },
+        )
+        model = ScriptedModel(
+            [
+                calls(tool_call("cnb_search", {"query": "đối soát kho"})),
+                reply("Theo bản ghi Synthetic transcript, đây là một đề xuất chưa được chốt (dòng 1)."),
+            ]
+        )
+        chats = OwnerConversations(self.plugin)
+        sid = (await chats.create(self.owner, self.project["id"]))["id"]
+        answer = await chats.ask(
+            self.owner, self.project["id"], sid, "Vấn đề kho?", "document-query-01", model=model
+        )
+        self.assertEqual(answer["citations"][0]["source_id"], source["id"])
+        turns = (await chats.turns(self.owner, self.project["id"], sid))["turns"]
+        self.assertEqual(turns[0]["citations"], answer["citations"])
+        self.assertEqual(
+            (await MemoryService(self.plugin).facts(self.owner, self.project["id"]))["facts"], []
+        )
+        await MemoryService(self.plugin).delete_source(self.owner, self.project["id"], source["id"], 1)
+        turns = (await chats.turns(self.owner, self.project["id"], sid))["turns"]
+        self.assertEqual(turns[0]["citations"], [])
+        self.assertEqual(turns[0]["status"], "redacted")
+        self.assertEqual(
+            (
+                await self.plugin._all(
+                    "SELECT count(*) n FROM agent_rt.cnb_source_chunk WHERE tenant_id=:tenant AND agent=:agent",
+                    {},
+                )
+            )[0]["n"],
+            0,
+        )
+        self.assertEqual(
+            (await chats.sessions(self.owner, self.project["id"]))["sessions"][0]["title"],
+            "Cuộc trò chuyện đã ẩn",
+        )
+
+    async def test_document_citation_rechecks_deletion_and_invalid_long_source_ids(self):
+        from cnb_assistant.documents import DocumentService
+
+        source = await self.plugin.source(
+            self.owner,
+            {"project_id": self.project["id"], "title": "Temporary", "body": "Synthetic reference"},
+        )
+        docs = DocumentService(self.plugin)
+        item = (await docs.search(self.owner, self.project["id"], "reference"))["passages"][0]
+        await docs.verify_citations(self.owner, self.project["id"], [item])
+        await MemoryService(self.plugin).delete_source(self.owner, self.project["id"], source["id"], 1)
+        with self.assertRaises(CnbError) as gone:
+            await docs.verify_citations(self.owner, self.project["id"], [item])
+        self.assertEqual(gone.exception.status, 409)
+
+    async def test_multiline_fact_and_batch_review_are_atomic_and_preserve_corrections(self):
+        memory = MemoryService(self.plugin)
+        source = await self.plugin.source(
+            self.owner,
+            {
+                "project_id": self.project["id"],
+                "title": "Two points",
+                "body": "Ý thứ nhất\nTiếp nối ý thứ nhất\nÝ thứ hai",
+            },
+        )
+        a = await memory.propose_fact(
+            self.owner,
+            self.project["id"],
+            {
+                "source_id": source["id"],
+                "line": 1,
+                "line_end": 2,
+                "quote": "Ý thứ nhất\nTiếp nối ý thứ nhất",
+                "statement": "Ý cần kiểm tra",
+                "kind": "claim",
+            },
+        )
+        b = await memory.propose_fact(
+            self.owner,
+            self.project["id"],
+            {
+                "source_id": source["id"],
+                "line": 3,
+                "quote": "Ý thứ hai",
+                "statement": "Ý còn lại",
+                "kind": "claim",
+            },
+        )
+        with self.assertRaises(CnbError):
+            await memory.review_batch(
+                self.owner,
+                self.project["id"],
+                [{"id": a["id"], "revision": 1}, {"id": b["id"], "revision": 99}],
+                "confirmed",
+                "Read selected points",
+            )
+        self.assertEqual(
+            {f["status"] for f in (await memory.facts(self.owner, self.project["id"]))["facts"]}, {"proposed"}
+        )
+        result = await memory.review_batch(
+            self.owner,
+            self.project["id"],
+            [{"id": a["id"], "revision": 1}, {"id": b["id"], "revision": 1}],
+            "confirmed",
+            "Read selected points",
+        )
+        self.assertEqual(result["count"], 2)
+        self.assertFalse(result["sharing_granted"])
+        await memory.review_fact(
+            self.owner,
+            self.project["id"],
+            a["id"],
+            {
+                "revision": 2,
+                "status": "confirmed",
+                "statement": "Owner correction wins",
+                "reason": "Correction",
+            },
+        )
+        with self.assertRaises(CnbError):
+            await memory.review_batch(
+                self.owner,
+                self.project["id"],
+                [{"id": a["id"], "revision": 3}],
+                "rejected",
+                "Bulk cannot overwrite corrected point",
+            )
+        corrected = next(
+            f for f in (await memory.facts(self.owner, self.project["id"]))["facts"] if f["id"] == a["id"]
+        )
+        self.assertEqual(corrected["statement"], "Owner correction wins")
+        self.assertEqual(corrected["line_end"], 2)
 
     async def test_http_auth_and_body_scope_forgery(self):
         app = FastAPI()
@@ -1313,7 +1507,11 @@ class Integration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await client.get("/dashboard", headers={"Authorization": "Bearer owner"})).status_code, 200
             )
-            for path in ("/assistant-profile", "/workspace-owner"):
+            for path in (
+                "/assistant-profile",
+                "/workspace-owner",
+                f"/projects/{self.project['id']}/document-search",
+            ):
                 self.assertEqual((await client.get(path)).status_code, 401)
                 self.assertEqual(
                     (await client.get(path, headers={"Authorization": "Bearer chat"})).status_code, 401

@@ -15,6 +15,7 @@ from .assistant_profile import AssistantProfile
 from .chat import OwnerChat
 from .commitments import CommitmentService
 from .connector_auth import ConnectorAdmin
+from .documents import DocumentService
 from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
 from .intake import IntakeService
@@ -78,6 +79,7 @@ class ConversationChange(Body):
 class FactBody(Body):
     source_id: str = Field(min_length=1, max_length=128)
     line: int = Field(ge=1)
+    line_end: int | None = Field(default=None, ge=1)
     quote: str = Field(min_length=1, max_length=10_000)
     statement: str = Field(min_length=1, max_length=10_000)
     kind: Literal["fact", "claim", "proposal", "inference", "decision", "preference"] = "claim"
@@ -87,6 +89,17 @@ class FactReview(Body):
     revision: int = Field(ge=1)
     status: Literal["confirmed", "rejected", "archived"]
     statement: str | None = Field(default=None, min_length=1, max_length=10_000)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class FactSelection(Body):
+    id: str = Field(min_length=1, max_length=128)
+    revision: int = Field(ge=1)
+
+
+class FactBatchReview(Body):
+    items: list[FactSelection] = Field(min_length=1, max_length=50)
+    status: Literal["confirmed", "rejected"]
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -432,6 +445,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     async def list_sources(project_id: str, request: Request, q: str = "", page: int = 0):
         return await guarded(memory.sources(actor(request, project_id), project_id, q=q, page=page))
 
+    @router.get("/projects/{project_id}/document-search")
+    async def document_search(project_id: str, request: Request, q: str = ""):
+        return await guarded(DocumentService(plugin).search(actor(request, project_id), project_id, q))
+
     @router.get("/projects/{project_id}/sources/{source_id}")
     async def source_preview(project_id: str, source_id: str, request: Request, page: int = 0):
         return await guarded(
@@ -445,14 +462,30 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         )
 
     @router.get("/projects/{project_id}/facts")
-    async def facts(project_id: str, request: Request, q: str = "", state: str = "", page: int = 0):
+    async def facts(
+        project_id: str, request: Request, q: str = "", state: str = "", page: int = 0, source_id: str = ""
+    ):
         return await guarded(
-            memory.facts(actor(request, project_id), project_id, q=q, status=state, page=page)
+            memory.facts(
+                actor(request, project_id), project_id, q=q, status=state, page=page, source_id=source_id
+            )
         )
 
     @router.post("/projects/{project_id}/facts", status_code=201)
     async def propose_fact(project_id: str, body: FactBody, request: Request):
         return await guarded(memory.propose_fact(actor(request, project_id), project_id, body.model_dump()))
+
+    @router.post("/projects/{project_id}/facts/batch-review")
+    async def review_fact_batch(project_id: str, body: FactBatchReview, request: Request):
+        return await guarded(
+            memory.review_batch(
+                actor(request, project_id),
+                project_id,
+                [item.model_dump() for item in body.items],
+                body.status,
+                body.reason,
+            )
+        )
 
     @router.patch("/projects/{project_id}/facts/{fact_id}")
     async def review_fact(project_id: str, fact_id: str, body: FactReview, request: Request):

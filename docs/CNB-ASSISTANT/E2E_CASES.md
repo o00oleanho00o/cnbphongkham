@@ -28,3 +28,7 @@ Ghi kết quả/chính xác lệnh/counts/giới hạn tại TEST_REPORT. Bảng
 ## UX19 — Owner chung toàn workspace
 
 PASS API + browser1920×1080: một hồ sơ chủ, profile persisted và giống nhau qua hai project; màn settings/people ẩn scope project; UID cần xác nhận, các nick owner khóa về cùng person, concurrent khác person trả409. Giữ hồ sơ sau revoke. Tài liệu mô tả giới hạn DM/persona nhóm rõ. Không tự xác minh UID từ tên.
+
+## UX20 — Hai transcript dài không cần duyệt từng dòng
+
+PASS API + browser1920×1080: private source ready ngay sau upload, Vietnamese lexical search→đoạn nguyên văn→đúng locator, chat tool/citation persisted và source handoff. Browser batch3/correction/history + import/reload pass. Main2 nguồn backfill5/64 chunks và Web/model thật đã trả lời từ cả hai; không tự tạo confirmed facts hoặc public grant. Bulk stale/cross-scope rollback trong integration tests. Markdown unsafe HTML/images/links excluded. Không gọi toàn bộ case engine/scheduler/owner DM complete.

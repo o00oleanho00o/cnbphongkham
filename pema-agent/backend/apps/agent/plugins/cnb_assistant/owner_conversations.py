@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from sqlalchemy import text
@@ -55,8 +56,8 @@ class OwnerConversations:
     async def turns(self, actor, project, sid):
         session = await self._session(actor, project, sid)
         turns = await self.plugin._all(
-            """SELECT id,question,answer,status,created_at FROM agent_rt.cnb_chat_turn
-          WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id ORDER BY created_at,id LIMIT 200""",
+            """SELECT * FROM (SELECT id,question,answer,status,created_at,citations FROM agent_rt.cnb_chat_turn
+          WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id ORDER BY created_at DESC,id DESC LIMIT 200) recent ORDER BY created_at,id""",
             {"id": sid},
         )
         return {"session": session, "turns": turns}
@@ -75,14 +76,18 @@ class OwnerConversations:
                 raise CnbError(409, "Chat đang xử lý câu trước. Vui lòng chờ.")
             try:
                 prior = await self.plugin._all(
-                    "SELECT id,answer,status,question FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
+                    "SELECT id,answer,status,question,citations FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
                     {"id": sid, "request": request_id},
                 )
                 if prior:
                     if prior[0]["question"] != message:
                         raise CnbError(409, "Mã yêu cầu đã dùng cho nội dung khác.")
                     if prior[0]["status"] == "completed":
-                        return {"text": prior[0]["answer"], "duplicate": True}
+                        return {
+                            "text": prior[0]["answer"],
+                            "citations": prior[0]["citations"],
+                            "duplicate": True,
+                        }
                     raise CnbError(
                         409, "Yêu cầu trước chưa hoàn tất. Kiểm tra lịch sử và gửi lại bằng lượt mới."
                     )
@@ -120,9 +125,14 @@ class OwnerConversations:
                 async with self.plugin.db.engine.begin() as conn:
                     saved = await conn.execute(
                         text(
-                            "UPDATE agent_rt.cnb_chat_turn SET answer=:answer,status='completed' WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='running'"
+                            "UPDATE agent_rt.cnb_chat_turn SET answer=:answer,citations=CAST(:citations AS jsonb),status='completed' WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='running'"
                         ),
-                        {**self.scope, "id": tid, "answer": result["text"]},
+                        {
+                            **self.scope,
+                            "id": tid,
+                            "answer": result["text"],
+                            "citations": json.dumps(result.get("citations", [])),
+                        },
                     )
                     if saved.rowcount != 1:
                         raise CnbError(409, "Nguồn đã bị xóa trong lúc chat. Câu trả lời không được lưu.")

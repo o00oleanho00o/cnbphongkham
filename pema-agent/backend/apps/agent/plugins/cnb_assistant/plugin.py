@@ -345,8 +345,11 @@ class CnbPlugin:
                     "by": actor.subject,
                 },
             )
+            from .documents import DocumentService
+
+            await DocumentService(self).index_on(conn, project_id, source_id)
             await self._audit(conn, actor, "source.imported", "source", source_id)
-        return {"id": source_id, "duplicate": False, "content_hash": digest, "status": "ready_for_review"}
+        return {"id": source_id, "duplicate": False, "content_hash": digest, "status": "private_reference_ready"}
 
     async def conversations(self, actor: ActorContext) -> list[dict[str, Any]]:
         actor.require_owner()

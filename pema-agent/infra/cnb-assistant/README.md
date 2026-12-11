@@ -59,3 +59,10 @@ Mở **Thiết lập trợ lý** từ menu trái: nhập tên/vai trò/cách xư
 Mở **Con người** → chọn tài khoản trợ lý → **Lấy danh bạ Zalo**, hoặc tải nhóm rồi **Tải thành viên nhóm** → chọn đúng nick của bạn → tạo/chọn hồ sơ → tick **Đây là tài khoản của tôi** và xác nhận đã kiểm tra UID → **Xác nhận liên kết danh tính**. Tất cả nick owner phải cùng một hồ sơ chủ; không tạo chủ theo từng project. Thu hồi nick gỡ quyền nick đó, không xóa person chủ. Chưa có quy trình chuyển chủ sang người khác. Việc link UID chưa tự bật trả lời DM; luồng DM đang triển khai.
 
 Tri thức về dự án: chọn project → **Tài liệu** → nhập TXT/Markdown hoặc dán → lưu → chọn dòng gốc → xác nhận tri thức. Thông tin riêng không tự được chia sẻ ra nhóm. AI Chat lưu lịch sử riêng theo owner và project; menu Model cần cấu hình provider thật.
+
+
+### Tài liệu dài và xác nhận tri thức
+
+Tải TXT/Markdown hoặc dán nội dung vào **Tài liệu → Thêm tài liệu mới → Lưu tài liệu**. Nguồn được chia đoạn để trợ lý tìm và đọc trong chat riêng ngay; **không cần duyệt từng dòng**. Mở **AI Chat**, hỏi theo chủ đề, rồi bấm nút nguồn để xem đúng đoạn. Bản ghi cuộc họp giữ nhãn nguồn tham khảo chưa kiểm chứng; không tự coi đề xuất là quyết định hay thông tin hiện tại.
+
+Nếu muốn ghi nhớ chính thức một ý quan trọng: mở bản gốc, chọn dòng đầu và cuối hoặc một kết quả tìm kiếm, viết ngắn gọn ý chính, chọn loại và lưu chờ xác nhận hoặc xác nhận khi đã kiểm tra. Trong **Tri thức**, lọc các ý chờ, tick các ý đã đọc và bấm **Xác nhận N ý đã chọn**. Batch chỉ áp dụng trang đang chọn, tối đa50; nếu có ý đã đổi revision, chưa ý nào được duyệt. Các ý đã được chủ sửa cần sửa riêng, xem lịch sử và lý do. Việc xác nhận không cấp quyền trả lời ra nhóm.
