@@ -170,3 +170,11 @@ Mỗi trao đổi có tối đa hai vòng, chỉ một câu hỏi tiếp, kể c
 Kết quả vòng sau mặc định chỉ lưu Web. Muốn nhận Zalo riêng phải chọn lại UID chủ có quyền phù hợp và đủ thời hạn; quyền nhận của vòng trước không tự áp dụng. Không có vòng ba, nhắn riêng nhân viên hoặc tự xác nhận hoàn tất việc. Nâng cấp bằng build → migration runner chỉ thêm `0020_reviewed_question_followup.sql` → recreate assistant, giữ volumes và phiên Zalo.
 
 Khi thử trong Zalo, gõ `@` rồi **chọn đúng tài khoản trợ lý trong danh sách** trước khi nhập câu hỏi. Dán chuỗi chữ `@Tên trợ lý` không tạo mention thật; ở chế độ chỉ trả lời khi được nhắc, agent sẽ không phản hồi tin đó.
+
+## Khi chat riêng chưa thấy phản hồi
+
+Mở **Thiết lập trợ lý → Chat riêng Zalo với bạn → Kiểm tra chat riêng**. Bốn bước hiển thị dữ liệu thực: quyền đã bật và thời hạn, tài khoản trợ lý kết nối/tạm dừng/chưa đăng nhập, UID đã đồng bộ trong cả phạm vi nhận lẫn trả lời, và tin mới nhất được tiếp nhận/kết quả gửi trong lần cấp quyền hiện tại. Mỗi lần kiểm tra có thời điểm; màn không tự gửi tin hoặc bật quyền.
+
+Chưa có nick thì mở Con người để chọn/xác minh từ danh bạ hoặc nhóm. Quyền đang tắt thì tích đồng ý và **Bật chat riêng & đồng bộ**. Kết nối lỗi thì mở Tài khoản Zalo để đăng nhập/kết nối lại. Quyền đã bật nhưng UID chưa đồng bộ thì bấm **Đồng bộ quyền đã lưu**; thao tác này giữ nguyên hạn và phiên bản quyền, tránh chặn các nhắc/báo riêng đang chờ chỉ vì gia hạn để thử lại. Khi đủ điều kiện, nhắn trực tiếp “Xin chào” từ đúng nick chủ tới nick trợ lý, không cần @ hay chọn dự án, rồi kiểm tra lại.
+
+Ô đồng ý bỏ tick sau khi lưu vẫn giữ nguyên quyền đã lưu ở bước1. **Tắt chat riêng** là thao tác dừng quyền; ngay cả khi connector offline, server vẫn lưu tắt và chặn yêu cầu mới, phần chưa đồng bộ được hiển thị riêng. Kết quả Zalo đã nhận yêu cầu trả lời không xác nhận đã giao hoặc đọc; unknown cần kiểm tra hội thoại trước khi gửi lại. Chẩn đoán chỉ có metadata, không hiển thị nội dung tin, API key hoặc phiên đăng nhập; tin hết retention/đã xóa và lần cấp quyền cũ không xuất hiện thành tin thử mới.

@@ -140,3 +140,17 @@ Cases: H01dấu/mention/đuôilịch sự, H02greeting/help/identitytách nhau, 
 Tự động qua `tests/followup_cases.py` và Integration; browser 1920×1080/390×844 cùng signed fake connector kiểm tra hai vòng thật trên PostgreSQL/CaseEngine. Provider Zalo của luồng hỏi tiếp là giả lập; không gọi đây là live UAT.
 
 Kiểm tra khởi đầu trên AgentTest thật ngày 12/12/2026: chuỗi `@Tên` dạng văn bản lúc 06:42 không nhận phản hồi; chọn tài khoản từ danh sách mention rồi hỏi “bạn là ai vậy?” lúc 06:44 nhận giới thiệu đúng, hiển thị phía người dùng. Không thay đổi quyền nhóm hoặc cấp DM grant khi kiểm tra.
+
+## S01–S07 — Vì sao chat riêng chưa trả lời
+
+| Case | Kết quả quan sát |
+|---|---|
+| S01 | Nick đã xác minh nhưng chưa cấp quyền: Web chỉ rõ Đang tắt, kết nối và UID sync tách riêng; không tự grant hoặc nhận lịch sử cũ. |
+| S02 | Bật7ngày/lưu14ngày → checkbox bỏ tick nhưng quyền vẫn bật → reload giữ hạn. Đồng bộ quyền đã lưu giữ nguyên revision/hạn. |
+| S03 | Một signed synthetic owner DM → worker thật → fake USER provider → Web hiện received_at và provider_sent; restart không mất trạng thái hoặc gửi trùng. |
+| S04 | Pause tài khoản: quyền còn bật, kết nối hiện Tạm dừng và link khắc phục. Connector offline: kết nối/sync là Chưa kiểm tra được; không giả sẵn sàng hoặc logout Web. |
+| S05 | Tắt quyền khi connector offline vẫn lưu tắt trên server, hiển thị chưa sync; không dùng lần cấp quyền cũ làm tin thử mới. |
+| S06 | Metadata phân biệt pending/prepared/provider_sent/unknown/canceled/failed, không đưa body/câu trả lời/credential ra API. Hết retention hoặc body đã redacted không xuất hiện. |
+| S07 | Unauthenticated/CHAT-only/customer bị từ chối; owner khác không có danh tính hoặc account discovery. Sai account/thiếu một trong hai allowlist/strict mode không báo đồng bộ đủ. |
+
+Tự động: bảy PostgreSQL cases trong `owner_diagnostics_cases.py`. Browser sử dụng fixture riêng với bridge/provider giả, cùng API/DB/worker/connector thật; không phải nghiệm thu DM thật của chủ. Kiểm tra1920×1080 và bốn kích thước phụ, screenshot desktop/mobile, loading/error/persistence và không có lỗi console.

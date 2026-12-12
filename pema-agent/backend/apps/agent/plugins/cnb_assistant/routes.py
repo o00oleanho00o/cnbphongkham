@@ -25,6 +25,7 @@ from .intake import IntakeService
 from .memory import MemoryService
 from .owner_access import OwnerAccess
 from .owner_conversations import OwnerConversations
+from .owner_diagnostics import OwnerDiagnostics
 from .people import PeopleService
 from .plugin import CnbPlugin
 from .processing import ProcessingService
@@ -506,6 +507,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/owner-dm")
     async def owner_dm_policies(request: Request):
         return await guarded(OwnerAccess(plugin).policies(actor(request)))
+
+    @router.get("/owner-dm/diagnostics")
+    async def owner_dm_diagnostics(request: Request):
+        return await guarded(OwnerDiagnostics(plugin).status(actor(request), connector=connector_admin))
 
     @router.put("/owner-dm/{identity_id}")
     async def owner_dm_policy(identity_id: str, body: OwnerDMBody, request: Request):
