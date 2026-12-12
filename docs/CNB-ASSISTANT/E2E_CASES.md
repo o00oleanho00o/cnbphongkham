@@ -170,3 +170,20 @@ Tự động: bảy PostgreSQL cases trong `owner_diagnostics_cases.py`. Browser
 | U09 | 1920×1080: DM → nháp khi cases off → bật rõ trên Web → review đúng UID/nhóm/private destination → duyệt → nguồn → reload. Mobile và bốn viewport không overflow; không có lỗi console. |
 
 Tự động: bốn pure parser tests và chín PostgreSQL journeys trong `dm_question_cases.py`; snapshot cuối ghi trong TEST_REPORT. Protocol/browser dùng bridge/provider giả: đúng1GROUP +2USER (ack và báo nguồn),0modelcalls; restart/replay giữ nguyên. Không có live owner DM/grant/send trong đợt nghiệm thu này.
+
+## V01–V08 — Nền nhận diện đề xuất lịch báo cáo từ hội thoại
+
+Đây là parser thuần chưa nối vào worker, DB hoặc Web. Không dùng các kết quả này để chứng nhận lệnh Zalo đã tạo lịch.
+
+| Case | Kết quả parser đã kiểm |
+|---|---|
+| V01 | “Mỗi ngày lúc08:00 báo tôi các việc chờ dự án [tên]”, “mỗi sáng8h”, “hằng ngày” → snapshot/giờ cụ thể/dự án chính xác, enabledfalse, không UID hoặc route. |
+| V02 | “Mỗi tuần thứ Hai lúc9h30 gửi tôi báo cáo tuần trước dự án [A]; [B]” → cadence tuần, kỳ báo cáo trước, hai dự án; calendar canonical tính lần chạy UTC đúng. |
+| V03 | Đủ7thứ, chữ hoặc số, gồm thứ5 viết liền và thứBảy không bị nhầm thành thứBa. |
+| V04 | Kỳ báo cáo ngày/tuần/tháng hiện tại hoặc trước độc lập với cadence chạy; tình hình hiện tại dùngsnapshot. |
+| V05 | Thiếu giờ/thứ/dự án, giờ24:00/08:60, buổi sáng18h, múi giờ sai, tên lạ/lặp hoặc tên không rõ → làm rõ, không proposal. |
+| V06 | Phủ định/trích dẫn/ví dụ/hỏi cách dùng/đã yêu cầu/hẹn gửi nhóm hoặc nhắn người khác/bật ngay → không tạo proposal. |
+| V07 | Giữ dấu tên dự án, chỉ casefold tên; trùng tên hoặc hơn4dự án bị từ chối. Không fuzzy hoặc dùng model chọnscope. |
+| V08 | Báo cáo một lần, nhắc hẹn và hỏi dự án thông thường không bị nhận nhầm là lịch lặp; không sửa input, lệnh hơn2000ký tự làm rõ. |
+
+Tám tests trong `test_digest_intents.py`, kết quả cuối8/8PASS0.009s. Cần PostgreSQL/worker/revocation/source/retention/restart/atomicack và browser1920×1080 trước khi wire và rollout. Chưa có migration0021 hoặc schedule/gửi mới trên main trong đơn vị này.
