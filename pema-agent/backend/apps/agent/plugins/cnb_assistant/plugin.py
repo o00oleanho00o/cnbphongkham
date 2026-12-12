@@ -13,6 +13,7 @@ from agent_app.plugins import PluginContext, PluginError
 from agentcore.channels import InboundMessage, ObservedMessage
 
 from .domain import ActorContext, CnbError
+from .project_briefs import ProjectBriefs
 
 logger = logging.getLogger(__name__)
 MAX_EVENT_TEXT = 100_000
@@ -127,16 +128,23 @@ class CnbPlugin:
                 )
         return {"accepted": True, **result}
 
-    async def dashboard(self, actor: ActorContext) -> dict[str, Any]:
+    async def dashboard(self, actor: ActorContext, project_id: str = "") -> dict[str, Any]:
         actor.require_owner()
+        await ProjectBriefs(self).verify(actor, [])
         rows = await self._all(
-            """SELECT
-              (SELECT count(*) FROM agent_rt.cnb_project WHERE tenant_id=:tenant AND agent=:agent AND status='active') projects,
-              (SELECT count(*) FROM agent_rt.cnb_event WHERE tenant_id=:tenant AND agent=:agent AND status IN ('pending','review')) pending_events,
-              (SELECT count(*) FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND state IN ('open','in_progress','waiting','reported_done')) open_tasks,
-              (SELECT count(*) FROM agent_rt.cnb_inbox WHERE tenant_id=:tenant AND agent=:agent AND state='open') inbox""",
-            {},
+            """WITH projects AS (SELECT id FROM agent_rt.cnb_project WHERE tenant_id=:tenant AND agent=:agent
+              AND status='active' AND (:project='' OR id=:project)) SELECT
+              (SELECT count(*) FROM projects) projects,
+              (SELECT count(*) FROM agent_rt.cnb_event WHERE tenant_id=:tenant AND agent=:agent
+                AND status IN ('pending','review') AND project_id IN (SELECT id FROM projects)) pending_events,
+              (SELECT count(*) FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent
+                AND state NOT IN ('completed','canceled') AND project_id IN (SELECT id FROM projects)) open_tasks,
+              (SELECT count(*) FROM agent_rt.cnb_inbox WHERE tenant_id=:tenant AND agent=:agent
+                AND state='open' AND project_id IN (SELECT id FROM projects)) inbox""",
+            {"project": project_id or ""},
         )
+        if project_id and not rows[0]["projects"]:
+            raise CnbError(404, "Dự án không còn hoạt động hoặc nằm ngoài workspace này.")
         return dict(rows[0]) if rows else {"projects": 0, "pending_events": 0, "open_tasks": 0, "inbox": 0}
 
     async def projects(self, actor: ActorContext) -> list[dict[str, Any]]:
@@ -586,17 +594,20 @@ class CnbPlugin:
         limit: int = 100,
         offset: int = 0,
         q: str = "",
+        task_id: str = "",
     ) -> list[dict[str, Any]]:
         actor.require_owner()
         return await self._all(
             """SELECT id,project_id,title,kind,assignee_id,request_id,due_at,state,revision,created_at
           FROM agent_rt.cnb_task WHERE tenant_id=:tenant AND agent=:agent AND (:state='' OR state=:state)
           AND (CAST(:project AS text) IS NULL OR project_id=CAST(:project AS text))
+          AND (:task_id='' OR id=:task_id)
           AND title ILIKE :q ORDER BY due_at NULLS LAST,created_at DESC,id LIMIT :limit OFFSET :offset""",
             {
                 "state": state,
                 "project": project_id,
                 "q": "%" + q[:200] + "%",
+                "task_id": task_id,
                 "limit": max(1, min(100, limit)),
                 "offset": max(0, offset),
             },

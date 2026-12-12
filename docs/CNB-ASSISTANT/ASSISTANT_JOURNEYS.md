@@ -144,3 +144,11 @@ C01–C04 đã kiểm qua browser→HTTP→realbackend/Postgres với fakeModel 
 8. I08: Keyboard Enter mở mục và chuyển focus tới tiêu đề nội dung. Kiểm1920×1080/1440×900/1280×720/1024×768/390×844, không tràn document; xử lý xong tải lại vẫn giữ trạng thái thật.
 
 Bằng chứng:8focusedPostgreSQLtests và full318/318 đã ghi TEST_REPORT; browser fixture dùng realbackend/DB, không liveZalo hoặc Model thật. Main chỉ rollout sau build và teardown fixture. Muốn tra tài liệu dài trong chat riêng không cần tạo/duyệt mọi dòng tri thức.
+
+## Hôm nay: từ lời giao việc đến đọc và duyệt đúng việc
+
+Khi việc đã được lưu từ Web hoặc lệnh Zalo hợp lệ, mở Hôm nay. Thanh scope giữ dự án đã chọn hoặc Tất cả sau reload; số liệu chỉ dùng dự án active trong phạm vi này và việc chưa hoàn tất, kể cả tạm hoãn. Dòng Báo xong được ưu tiên nhưng vẫn chờ chủ xác nhận.
+
+Bấm một dòng việc để mở đúng task trên màn Công việc, kể cả task ở trang sau; có nút Xem tất cả công việc để quay lại danh sách/tạo việc. Bấm thẻ tổng Công việc/Cần duyệt khi ở Tất cả sẽ mở danh sách chọn dự án ngay trong luồng và giữ màn đích. Hôm nay không tạo dự án hoặc gửi lời giao việc tự động. Mỗi trang50việc, xem tiếp bằng Trang việc sau; hạn hiển thị cả giờ và múi giờ dự án.
+
+Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm nay. Nếu chưa tải được danh sách dự án, dùng Làm mới workspace; lỗi không được diễn giải thành chưa có dự án. Nhắc cá nhân tiếp tục ở Lịch & nhắc hẹn, không bắt tạo dự án. MD01–MD08 trong E2E_CASES đã kiểm bằng fixture riêng, không phải nghiệm thu live Zalo owner DM.

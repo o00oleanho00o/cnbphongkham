@@ -201,3 +201,11 @@ Mở CNB Assistant → chọn dự án → **Cần duyệt**. Chọn loại mụ
 Nhập **Lý do cho mục đang xem** trước khi quyết định. Yêu cầu đi qua đánh giá rồi chấp nhận nội bộ hoặc từ chối/tạm hoãn. Tri thức có thể xác nhận/từ chối; xác nhận không cấp quyền chia sẻ nhóm. Công việc báo xong chỉ thành hoàn thành sau khi chủ xác nhận; xem lịch sử để kiểm lời báo. Tin báo xong chưa gắn với công việc không có nút tự hoàn thành task; chủ kiểm ở Công việc hoặc bỏ qua mục với lý do.
 
 Dùng **Đã xử lý** và **Đã bỏ qua** để xem lại kết quả, nguồn còn hiệu lực và lý do. Mỗi trang50mục; bộ lọc loại giúp tránh phải xem mọi mục cùng lúc. Nguồn mất quyền/hết thời hạn/xóa/sai dự án không hiện nội dung. Các thao tác này không gửi Zalo hoặc tạo cam kết thương mại. Tài liệu tải lên vẫn tra được trong chat riêng ngay, không cần duyệt từng dòng.
+
+## Hôm nay: từ lời giao việc đến đọc và duyệt đúng việc
+
+Khi việc đã được lưu từ Web hoặc lệnh Zalo hợp lệ, mở Hôm nay. Thanh scope giữ dự án đã chọn hoặc Tất cả sau reload; số liệu chỉ dùng dự án active trong phạm vi này và việc chưa hoàn tất, kể cả tạm hoãn. Dòng Báo xong được ưu tiên nhưng vẫn chờ chủ xác nhận.
+
+Bấm một dòng việc để mở đúng task trên màn Công việc, kể cả task ở trang sau; có nút Xem tất cả công việc để quay lại danh sách/tạo việc. Bấm thẻ tổng Công việc/Cần duyệt khi ở Tất cả sẽ mở danh sách chọn dự án ngay trong luồng và giữ màn đích. Hôm nay không tạo dự án hoặc gửi lời giao việc tự động. Mỗi trang50việc, xem tiếp bằng Trang việc sau; hạn hiển thị cả giờ và múi giờ dự án.
+
+Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm nay. Nếu chưa tải được danh sách dự án, dùng Làm mới workspace; lỗi không được diễn giải thành chưa có dự án. Nhắc cá nhân tiếp tục ở Lịch & nhắc hẹn, không bắt tạo dự án. MD01–MD08 trong E2E_CASES đã kiểm bằng fixture riêng, không phải nghiệm thu live Zalo owner DM.

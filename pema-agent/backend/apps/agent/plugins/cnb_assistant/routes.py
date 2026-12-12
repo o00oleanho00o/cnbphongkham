@@ -531,17 +531,19 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         return await guarded(AssistantProfile(plugin).save(actor(request), body.model_dump()))
 
     @router.get("/day")
-    async def my_day(request: Request, project_id: str = ""):
-        actor(request).require_owner()
+    async def my_day(request: Request, project_id: str = "", page: int = 0):
+        if not 0 <= page <= 10000:
+            raise HTTPException(422, "Trang công việc không hợp lệ.")
+        counts = await guarded(plugin.dashboard(actor(request), project_id))
         tasks = await plugin._all(
-            """SELECT t.id,t.project_id,t.title,t.state,t.due_at,p.title project_title,x.name assignee_name
+            """SELECT t.id,t.project_id,t.title,t.state,t.due_at,p.title project_title,p.timezone,x.name assignee_name
           FROM agent_rt.cnb_task t JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(t.tenant_id,t.agent,t.project_id)
           LEFT JOIN agent_rt.cnb_person x ON (x.tenant_id,x.agent,x.id)=(t.tenant_id,t.agent,t.assignee_id)
           WHERE t.tenant_id=:tenant AND t.agent=:agent AND p.status='active' AND (:project='' OR t.project_id=:project)
-          AND t.state NOT IN ('completed','canceled') ORDER BY (t.state='reported_done') DESC,t.due_at NULLS LAST,t.created_at LIMIT 50""",
-            {"project": project_id},
+          AND t.state NOT IN ('completed','canceled') ORDER BY (t.state='reported_done') DESC,t.due_at NULLS LAST,t.created_at,t.id LIMIT 51 OFFSET :offset""",
+            {"project": project_id, "offset": page * 50},
         )
-        return {"tasks": tasks, "counts": await plugin.dashboard(actor(request))}
+        return {"tasks": tasks[:50], "counts": counts, "has_more": len(tasks) > 50, "page": page}
 
     @router.get("/projects/{project_id}/chats")
     async def chat_sessions(project_id: str, request: Request):
@@ -859,11 +861,24 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.get("/tasks")
     async def tasks(
-        request: Request, state: str = "", project_id: str | None = None, q: str = "", page: int = 0
+        request: Request,
+        state: str = "",
+        project_id: str | None = None,
+        q: str = "",
+        page: int = 0,
+        task_id: str = "",
     ) -> dict[str, Any]:
         page = max(0, page)
         rows = await guarded(
-            plugin.tasks(actor(request, project_id), state, project_id, q=q, limit=51, offset=page * 50)
+            plugin.tasks(
+                actor(request, project_id),
+                state,
+                project_id,
+                q=q,
+                limit=51,
+                offset=page * 50,
+                task_id=task_id,
+            )
         )
         return {
             "tasks": [

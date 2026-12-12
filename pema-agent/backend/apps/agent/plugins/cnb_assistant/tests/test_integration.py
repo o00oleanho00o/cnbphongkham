@@ -1854,6 +1854,95 @@ class Integration(
         self.assertEqual(corrected["statement"], "Owner correction wins")
         self.assertEqual(corrected["line_end"], 2)
 
+    async def test_my_day_counts_follow_selected_project_scope(self):
+        other = await self.plugin.create_project(self.owner, {"title": "Dự án khác", "retention_days": 30})
+        await WorkService(self.plugin).create_task(self.owner, self.project["id"], {"title": "Scoped task"})
+        await WorkService(self.plugin).create_task(self.owner, other["id"], {"title": "Other task"})
+        all_counts = await self.plugin.dashboard(self.owner)
+        first_counts = await self.plugin.dashboard(self.owner, self.project["id"])
+        other_counts = await self.plugin.dashboard(self.owner, other["id"])
+        self.assertEqual(all_counts["projects"], 2)
+        self.assertEqual(all_counts["open_tasks"], 2)
+        self.assertEqual(first_counts["projects"], 1)
+        self.assertEqual(first_counts["open_tasks"], 1)
+        self.assertEqual(other_counts["projects"], 1)
+        self.assertEqual(other_counts["open_tasks"], 1)
+
+    async def test_my_day_counts_exclude_archive_and_include_deferred(self):
+        task = await WorkService(self.plugin).create_task(
+            self.owner, self.project["id"], {"title": "Deferred"}
+        )
+        other = await self.plugin.create_project(self.owner, {"title": "Archived", "retention_days": 30})
+        await WorkService(self.plugin).create_task(self.owner, other["id"], {"title": "Archived task"})
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE agent_rt.cnb_task SET state='deferred' WHERE tenant_id=:tenant AND id=:id"),
+                {"tenant": self.tenant, "id": task["id"]},
+            )
+            await conn.execute(
+                text("UPDATE agent_rt.cnb_project SET status='archived' WHERE tenant_id=:tenant AND id=:id"),
+                {"tenant": self.tenant, "id": other["id"]},
+            )
+        self.assertEqual((await self.plugin.dashboard(self.owner))["open_tasks"], 1)
+        for project in (other["id"], "foreign-project"):
+            with self.assertRaises(CnbError) as denied:
+                await self.plugin.dashboard(self.owner, project)
+            self.assertEqual(denied.exception.status, 404)
+
+    async def test_my_day_http_paging_auth_scope_and_task_drilldown(self):
+        from cnb_assistant.assistant_profile import DEFAULTS, AssistantProfile
+
+        await AssistantProfile(self.plugin).save(self.owner, dict(DEFAULTS))
+        for index in range(52):
+            await WorkService(self.plugin).create_task(
+                self.owner, self.project["id"], {"title": f"SYNTHETIC day {index:03d}"}
+            )
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def principal(request, call_next):
+            token = request.headers.get("authorization")
+            if token in {"Bearer owner", "Bearer spoof"}:
+                request.state.principal = Principal(
+                    self.owner.subject if token == "Bearer owner" else "spoof", frozenset({ADMIN, CHAT})
+                )
+            if token == "Bearer chat":
+                request.state.principal = Principal("chat-only", frozenset({CHAT}))
+            return await call_next(request)
+
+        app.include_router(routes(self.plugin))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://fixture") as client:
+            path = f"/day?project_id={self.project['id']}"
+            self.assertEqual((await client.get(path)).status_code, 401)
+            for token, expected in [("chat", 401), ("spoof", 403)]:
+                self.assertEqual(
+                    (await client.get(path, headers={"Authorization": f"Bearer {token}"})).status_code,
+                    expected,
+                )
+            headers = {"Authorization": "Bearer owner"}
+            first = (await client.get(path, headers=headers)).json()
+            second = (await client.get(path + "&page=1", headers=headers)).json()
+            self.assertEqual((len(first["tasks"]), len(second["tasks"])), (50, 2))
+            self.assertEqual(first["counts"]["open_tasks"], 52)
+            self.assertTrue(first["has_more"])
+            self.assertFalse(second["has_more"])
+            self.assertFalse({r["id"] for r in first["tasks"]} & {r["id"] for r in second["tasks"]})
+            self.assertEqual((await client.get(path + "&page=-1", headers=headers)).status_code, 422)
+            self.assertEqual(
+                (await client.get("/day?project_id=foreign-project", headers=headers)).status_code, 404
+            )
+            target = second["tasks"][0]
+            exact = (
+                await client.get(
+                    f"/tasks?project_id={self.project['id']}&task_id={target['id']}", headers=headers
+                )
+            ).json()
+            self.assertEqual([r["id"] for r in exact["tasks"]], [target["id"]])
+            other = (
+                await client.get(f"/tasks?project_id=foreign-project&task_id={target['id']}", headers=headers)
+            ).json()
+            self.assertEqual(other["tasks"], [])
+
     async def test_http_auth_and_body_scope_forgery(self):
         app = FastAPI()
 

@@ -210,3 +210,20 @@ C01–C04 đã kiểm qua browser→HTTP→realbackend/Postgres với fakeModel 
 8. I08: Keyboard Enter mở mục và chuyển focus tới tiêu đề nội dung. Kiểm1920×1080/1440×900/1280×720/1024×768/390×844, không tràn document; xử lý xong tải lại vẫn giữ trạng thái thật.
 
 Bằng chứng:8focusedPostgreSQLtests và full318/318 đã ghi TEST_REPORT; browser fixture dùng realbackend/DB, không liveZalo hoặc Model thật. Main chỉ rollout sau build và teardown fixture. Muốn tra tài liệu dài trong chat riêng không cần tạo/duyệt mọi dòng tri thức.
+
+## Hôm nay và mở đúng công việc — 12/12/2026
+
+Fixture riêng cnb-day-ui-check có backend/PostgreSQL thật, không connector/Model thật. Hai dự án active Alpha52việc (1reported_done,1deferred) và Beta2việc; một dự án archived có1việc bị loại khỏi tổng. Không gửi tin hoặc cấp quyền thật.
+
+| Case | Luồng và kết quả thực tế |
+|---|---|
+| MD01 | Tất cả→54việc/2dự án; Alpha→52việc/1inbox; Beta→2việc/0inbox. Không tính dự án archived; tính deferred chưa hoàn tất. PASS |
+| MD02 | Bấm số Công việc/Cần duyệt khi scope Tất cả→danh sách dự án active→chọn Alpha→giữ đúng màn đích. PASS |
+| MD03 | Alpha52việc→trang1 có50, trang2 có2→chọn task051→mở đúng1task; Xem tất cả công việc trả bộ lọc thường. PASS |
+| MD04 | Chọn Beta→reload giữ Beta; chọn Tất cả→reload giữ Tất cả, kể cả lúc fixture chỉ còn1dự án active. PASS |
+| MD05 | Đổi nhanh Alpha→Beta→chỉ còn2dòng Beta; về Hôm nay hoặc đổi scope trở lại trang1. PASS; không dùng giả lập trì hoãn mạng |
+| MD06 | Fixture REVOKE SELECT cnb_task→tải Day503→ẩn số/dòng cũ, có lỗi + retry; GRANT khôi phục→retry trả đúng2việc Beta. PASS |
+| MD07 | Fixture REVOKE SELECT cnb_project→reload workspace503→không hiện thông báo giả chưa có dự án; khôi phục rồi Làm mới workspace→đúng Beta2việc. PASS |
+| MD08 | Keyboard Enter trên task051 trang2→đúng1task; năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 ở Day/chooser không overflow; ảnh desktop/mobile đã xem. PASS |
+
+API PostgreSQL3focused PASS3.765s: counts đúng scope/archived/deferred, canonical owner/auth, phân trang50+2 không trùng, invalidpage422, projectngoài scope404, exacttaskfilter không đọc chéo project. Full321/321PASS376.741s. Bộ kiểm console trước fault injection rỗng;503 là lỗi cố ý tạo để kiểm recovery, sau rebuild/reload không có consoleerrors. Chưa kiểm toàn bộ accessibility, forced out-of-order network hoặc live DM thật qua slice này.
