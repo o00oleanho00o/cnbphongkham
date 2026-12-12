@@ -1,6 +1,6 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **c4c3e60f** đã push và triển khai. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **38984f3f** đã push và triển khai; nhắc hẹn được harden và sửa mobile form. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
@@ -11,7 +11,7 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 | E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng, một lượt hỏi tiếp và nháp từ DM đã triển khai; engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
 | G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest source-bound đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
-| H Integration | full cuối302/302 PASS372.189s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
+| H Integration | full cuối310/310 PASS366.670s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -600,3 +600,11 @@ Full integration trên tree nhắc hẹn hiện tại **310/310 PASS, 366.670s**
 AgentTest main kiểm trực tiếp: metadata nhóm `listen=true`, `respond=true`, project active, retention/share còn hiệu lực, 0 reply pending; câu “bạn là ai vậy?” lúc06:44 trả đúng persona công khai. Tin22:25 là trước bản sửa. Câu hỏi dự án lúc10:27 trả fallback vì chưa có dòng được duyệt cho nhóm; đây là gate riêng tư đúng thiết kế, không phải agent chết.
 
 WIP gồm parser/route gate nhắc hẹn, UI account/UID/expiry/error và CSS responsive. Chưa bật owner DM, lịch, publication queue hoặc gửi tin mới. Bước rollout: commit/push `feat/cnb-assistant`, recreate chỉ assistant, giữ schema0021/volume/connector; kiểm health/heartbeat và đếm quyền sau rollout.
+
+## Đã triển khai nhắc hẹn tự nhiên và sửa mobile form — 12/12/2026 12:33
+
+Commit **38984f3fdbacc439ff67b677bf744fd8ab737e33** đã push và đối chiếu remote `feat/cnb-assistant` khớp. Chỉ recreate assistant, không migration mới, schema vẫn0021. Image main **sha256:e31d9de2b36bdc2cbfa8f44c9fb4c95aecf25594318c9b22875e8b016f5649f9**; LANhealth200/statusok; cả ba service healthy. Connector giữ started_at **2026-12-11T16:52:53.609265808Z**, không restart/mất phiên. Reminder heartbeat mới, last_error_code=null; activeDMgrant0, enabledschedule0, publicationqueue0. Health lần đầu khi boot kết thúc sớm, lần sau đãok; một lệnh chẩn đoán lỗi quoting PowerShell được thay bằng stdin heredoc, kết quả thực0/0/0/schema21.
+
+Full source hiện tại **310/310 PASS366.670s**, parser riêng8/8PASS0.003s, RuffF/I/format4files và finalDocker/TypeScript/VitebuildPASS. Sau full chỉ đổi CSS gridchildren min-width:0 và docs; không đổi backendlogic. Browserfixture nhắc Web tạo/persist sau recreate, quyềnZalooff→optiondisabled+linksetup; năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 khôngoverflow, consoleerrors[], screenshotdesktop/mobile đãxem. Lần đầu phát hiện390scrollWidth416, bản sửa cuối375. Fixturecnb-reminder-refinement-ui-check đã teardown đủ3containers/3volumes/network, tabs tạm đóng/viewportreset. Không gửi thêm tin thật hoặc bậtquyền trên main.
+
+AgentTest đã đối chiếu trên UI hiện hữu và metadata: câu giới thiệu06:44 trả persona công khai; tin22:25 trước bản sửa. Câu hỏi dựán10:27 bị audiencegate; không tự chia sẻ tài liệu riêng. Maingroupactive/respond/listen/share/retention cònhiệulực,0pending. Không ghi UID/transcript thật vàoGit. Haiuntrackedoperator vẫngiữngoàiGit; khôngmergebasereset/forcepush. Nextatomic: audit MyDay/AIChat/Inbox và hành trình người mới; sau đó researchpublicopt-in/backup-restoreretention/liveprivateUAT vẫnopen. Supervisor hiện hữu cònhữích, khôngtạochat/worker/automationtrùng.

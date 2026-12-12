@@ -2,13 +2,13 @@
 
 ## Điểm khôi phục hiện tại — 12/12/2026
 
-Nhánh `feat/cnb-assistant`, base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`. Main LAN `http://192.168.100.188:8091` chạy schema **0021**, feature **c4c3e60f** đã push và triển khai: chẩn đoán DM, nháp câu hỏi và lịch báo cáo source-bound từ owner DM. Owner Web đã có; không chạy setup hoặc tạo tài khoản mặc định lại. Zalo đang giữ phiên. Không chạy lại migration cũ, không restart connector hoặc chạm Clinic.
+Nhánh `feat/cnb-assistant`, base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`. Main LAN `http://192.168.100.188:8091` chạy schema **0021**, feature **38984f3f** đã push và triển khai (thêm hardening nhắc hẹn và mobile form): chẩn đoán DM, nháp câu hỏi và lịch báo cáo source-bound từ owner DM. Owner Web đã có; không chạy setup hoặc tạo tài khoản mặc định lại. Zalo đang giữ phiên. Không chạy lại migration cũ, không restart connector hoặc chạm Clinic.
 
-Nháp câu hỏi từ DM đã triển khai; lịch source-bound từ DM cũng đã triển khai. Full cuối **302/302PASS372.189s**; RuffF/I/format đạt; image main **5f33db35d3925ff3fdaffbcc6f346283f1f5f810aa33a46ac5cdaaea4734bfce**. Migration runner chỉ thêm0021, assistant recreate giữ volume/secrets, connector không restart. Main3serviceshealthy, schema21, heartbeat6giây,0activeDMgrant/0enabledschedule/0publicationqueue. Xem checkpoint cuối tài liệu này để tránh dùng trạng thái lịch sử.
+Nháp câu hỏi từ DM đã triển khai; lịch source-bound từ DM cũng đã triển khai. Full cuối **310/310PASS366.670s**; RuffF/I/format đạt; image main **e31d9de2b36bdc2cbfa8f44c9fb4c95aecf25594318c9b22875e8b016f5649f9**. Migration runner chỉ thêm0021, assistant recreate giữ volume/secrets, connector không restart. Main3serviceshealthy, schema21, heartbeat6giây,0activeDMgrant/0enabledschedule/0publicationqueue. Xem checkpoint cuối tài liệu này để tránh dùng trạng thái lịch sử.
 
 Đã kiểm riêng code đang chạy nhận mention + “bạn là ai”. Metadata AgentTest xác nhận giới thiệu provider_sent lúc06:44 ngày12/12, không cần tri thức duyệt. Tin22:25 ngày11/12 thuộc bản trước sửa. Khi thử cần chọn nick từ danh sách @mention thật. Không gửi lại hoặc thay quyền live để đối chiếu. Không lưu UID/transcript thật vào repo.
 
-Quyền chat riêng thật/lịch enabled/publication queue gần nhất đều0. Chủ bật quyền qua Thiết lập trợ lý; không tự cấp. User đã cho phép push nhánh integration; không merge base/forcepush. Supervisor44f0987f-4df6-4ba4-8c33-90be1a96bed9 vẫn hữu ích; acquire/renew lease hiện hữu trước sửa, không tạo worker trùng. Còn lịch từ câu lệnh, research opt-in, backup/restore/retention toàn bộ và live private UAT.
+Quyền chat riêng thật/lịch enabled/publication queue gần nhất đều0. Chủ bật quyền qua Thiết lập trợ lý; không tự cấp. User đã cho phép push nhánh integration; không merge base/forcepush. Supervisor44f0987f-4df6-4ba4-8c33-90be1a96bed9 vẫn hữu ích; acquire/renew lease hiện hữu trước sửa, không tạo worker trùng. Lịch từ câu lệnh đã triển khai; còn research opt-in, backup/restore/retention toàn bộ và live private UAT.
 
 ## Lịch sử bàn giao ban đầu — các trạng thái dưới đây đã được thay thế
 
@@ -572,3 +572,11 @@ Full integration trên tree nhắc hẹn hiện tại **310/310 PASS, 366.670s**
 AgentTest main kiểm trực tiếp: metadata nhóm `listen=true`, `respond=true`, project active, retention/share còn hiệu lực, 0 reply pending; câu “bạn là ai vậy?” lúc06:44 trả đúng persona công khai. Tin22:25 là trước bản sửa. Câu hỏi dự án lúc10:27 trả fallback vì chưa có dòng được duyệt cho nhóm; đây là gate riêng tư đúng thiết kế, không phải agent chết.
 
 WIP gồm parser/route gate nhắc hẹn, UI account/UID/expiry/error và CSS responsive. Chưa bật owner DM, lịch, publication queue hoặc gửi tin mới. Bước rollout: commit/push `feat/cnb-assistant`, recreate chỉ assistant, giữ schema0021/volume/connector; kiểm health/heartbeat và đếm quyền sau rollout.
+
+## Đã triển khai nhắc hẹn tự nhiên và sửa mobile form — 12/12/2026 12:33
+
+Commit **38984f3fdbacc439ff67b677bf744fd8ab737e33** đã push và đối chiếu remote `feat/cnb-assistant` khớp. Chỉ recreate assistant, không migration mới, schema vẫn0021. Image main **sha256:e31d9de2b36bdc2cbfa8f44c9fb4c95aecf25594318c9b22875e8b016f5649f9**; LANhealth200/statusok; cả ba service healthy. Connector giữ started_at **2026-12-11T16:52:53.609265808Z**, không restart/mất phiên. Reminder heartbeat mới, last_error_code=null; activeDMgrant0, enabledschedule0, publicationqueue0. Health lần đầu khi boot kết thúc sớm, lần sau đãok; một lệnh chẩn đoán lỗi quoting PowerShell được thay bằng stdin heredoc, kết quả thực0/0/0/schema21.
+
+Full source hiện tại **310/310 PASS366.670s**, parser riêng8/8PASS0.003s, RuffF/I/format4files và finalDocker/TypeScript/VitebuildPASS. Sau full chỉ đổi CSS gridchildren min-width:0 và docs; không đổi backendlogic. Browserfixture nhắc Web tạo/persist sau recreate, quyềnZalooff→optiondisabled+linksetup; năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 khôngoverflow, consoleerrors[], screenshotdesktop/mobile đãxem. Lần đầu phát hiện390scrollWidth416, bản sửa cuối375. Fixturecnb-reminder-refinement-ui-check đã teardown đủ3containers/3volumes/network, tabs tạm đóng/viewportreset. Không gửi thêm tin thật hoặc bậtquyền trên main.
+
+AgentTest đã đối chiếu trên UI hiện hữu và metadata: câu giới thiệu06:44 trả persona công khai; tin22:25 trước bản sửa. Câu hỏi dựán10:27 bị audiencegate; không tự chia sẻ tài liệu riêng. Maingroupactive/respond/listen/share/retention cònhiệulực,0pending. Không ghi UID/transcript thật vàoGit. Haiuntrackedoperator vẫngiữngoàiGit; khôngmergebasereset/forcepush. Nextatomic: audit MyDay/AIChat/Inbox và hành trình người mới; sau đó researchpublicopt-in/backup-restoreretention/liveprivateUAT vẫnopen. Supervisor hiện hữu cònhữích, khôngtạochat/worker/automationtrùng.
