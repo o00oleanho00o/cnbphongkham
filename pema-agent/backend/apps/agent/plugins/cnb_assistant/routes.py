@@ -287,6 +287,15 @@ class GroupQuestionBody(Body):
     result_identity_id: str | None = Field(default=None, max_length=128)
 
 
+class QuestionFollowupBody(Body):
+    parent_revision: int = Field(ge=1)
+    question: str = Field(min_length=1, max_length=600)
+    wait_minutes: int = Field(default=60, ge=15, le=1440)
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    result_route: Literal["web", "zalo"] = "web"
+    result_identity_id: str | None = Field(default=None, max_length=128)
+
+
 class DigestConfig(Body):
     title: str = Field(min_length=1, max_length=120)
     project_ids: list[str] = Field(min_length=1, max_length=4)
@@ -362,6 +371,10 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     @router.get("/group-questions/recipients")
     async def question_recipients(request: Request, conversation_id: str):
         return await guarded(questions.recipients(actor(request), conversation_id))
+
+    @router.post("/group-questions/{question_id}/followup", status_code=201)
+    async def question_followup(question_id: str, body: QuestionFollowupBody, request: Request):
+        return await guarded(questions.followup(actor(request), question_id, body.model_dump()))
 
     @router.get("/group-questions")
     async def question_list(request: Request, page: int = 0):

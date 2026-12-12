@@ -160,3 +160,13 @@ Mở menu **Lịch báo cáo**, hoặc **Báo cáo → Đặt lịch báo cáo r
 Muốn nhận Zalo: trước tiên xác minh UID chủ và bật chat riêng tại Thiết lập trợ lý; sau đó chọn tài khoản/UID ở lịch. Quyền phải bao phủ lần chạy kế tiếp cộng15phút. Quiet hours theo múi giờ lịch, không chấp nhận giờ gửi nằm trong khung yên lặng. Không tự gửi nhóm hoặc người khác. Khi quyền/phạm vi đổi, xem lý do, sửa/xem trước/bật lại; không dùng grant mới để hồi tin cũ. Unknown cần kiểm tra chat, không bấm gửi lại mù.
 
 Rollout theo runner compose chuẩn chỉ thêm0019_private_digests.sql, giữ namedvolumes/secrets/phiên; không chạy lại SQL cũ hoặc hạ schema. Featureflag digests_enabled mặc địnhfalse ở plugin; profileCNB bậtworker nhưng không có lịch enabled cho đến khi chủ tạo/bật. Heartbeat/error hiện trên màn lịch. Sau outage bỏ các kỳ cũ, xét một kỳ gần nhất trong15phút. Backup/restore/retention toàn bộ và research opt-in vẫn là gate riêng chưa hoàn tất.
+
+## Hỏi tiếp từ phản hồi có nguồn — migration0020
+
+Trong **Hỏi & theo dõi**, mở **Đọc phản hồi có nguồn** của câu hỏi đầu đã nhận phản hồi. Chọn **Soạn câu hỏi tiếp cho người này**. Nhóm, tài khoản và UID được giữ theo trao đổi trước; nhập câu hỏi mới rồi **Tạo nháp & kiểm tra câu hỏi**. Kiểm tra bản xem trước, tích xác nhận và **Duyệt & gửi câu hỏi một lần**. Người nhận trả lời bằng mã mới ở đầu tin. Danh sách giữ cả hai vòng và nguồn của từng phản hồi sau khi tải lại.
+
+Mỗi trao đổi có tối đa hai vòng, chỉ một câu hỏi tiếp, kể cả khi đã hủy nháp. Mỗi vòng phải do chủ duyệt; trợ lý không tự ghép phản hồi trước hoặc tài liệu riêng vào câu hỏi công khai. Vòng sau giữ cùng người/nhóm, hạn chờ trong 48 giờ từ câu hỏi đầu và không vượt thời hạn lưu. Giới hạn chung vẫn là 20 trao đổi đang mở và hai câu hỏi/người trong 24 giờ. Nguồn, UID, quyền nhóm hoặc phiên bản trao đổi trước thay đổi sẽ chặn gửi và đọc kết quả liên quan.
+
+Kết quả vòng sau mặc định chỉ lưu Web. Muốn nhận Zalo riêng phải chọn lại UID chủ có quyền phù hợp và đủ thời hạn; quyền nhận của vòng trước không tự áp dụng. Không có vòng ba, nhắn riêng nhân viên hoặc tự xác nhận hoàn tất việc. Nâng cấp bằng build → migration runner chỉ thêm `0020_reviewed_question_followup.sql` → recreate assistant, giữ volumes và phiên Zalo.
+
+Khi thử trong Zalo, gõ `@` rồi **chọn đúng tài khoản trợ lý trong danh sách** trước khi nhập câu hỏi. Dán chuỗi chữ `@Tên trợ lý` không tạo mention thật; ở chế độ chỉ trả lời khi được nhắc, agent sẽ không phản hồi tin đó.

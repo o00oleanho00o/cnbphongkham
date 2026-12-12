@@ -124,3 +124,19 @@ Tự động: digest_calendar tests và20PostgreSQLcases trong digest_cases.py q
 Trong nhóm đã bật trả lời, thử @trợlý: “Xin chào”, “bạn là ai vậy?”, “bạn tên là gì nhỉ?”, “bạn làm được gì?”, “bạn có thể giúp tôi như thế nào?”. Chào/giới thiệu/hướng dẫn chỉ dùng publicpersona và capabilityflags phía server; không cần thêm tri thức. Hướng dẫn chỉ rõ ghi lịch khác lời nhắc đúng giờ, chat riêng phải bật, gửi nhóm phải duyệt đúng đích/nội dung. Thông tin dự án và câu hỏi ghép vẫn đi đường trả lời được phép chia sẻ; không lấy privateprofile/history làm câu trả lời công khai.
 
 Cases: H01dấu/mention/đuôilịch sự, H02greeting/help/identitytách nhau, H03businessquestionkhôngbịnuốt, H04privatefields vàprofileflaggiả khôngleak/authorize, H05queue→GROUProute/dedupe/no model/no task, H06revokesaupreparechặn provider. Tests:5pure trong test_public_help.py +3PostgresIntegrationcases, cùng regressions35group/cases. Browserprofilecopy/persistence1920×1080/390×844 và signedprotocolfakeprovider được ghi riêng trong TEST_REPORT; không gọi mock thành liveZalo.
+
+## F01–F07 — Hỏi tiếp có duyệt, migration0020
+
+| Case | Luồng và kết quả phải quan sát |
+|---|---|
+| F01 | Chủ hỏi A trong nhóm kiểm thử → A trả lời bằng mã câu hỏi → Web mở đúng UID, thời điểm và nguồn. Chọn Soạn câu hỏi tiếp; nhóm/UID bị khóa theo vòng đầu, kết quả mặc định Web. |
+| F02 | Chủ viết “Còn thiếu tài liệu nào để hoàn tất?” → bản xem trước chỉ chứa câu hỏi mới → duyệt → một tin GROUP → A trả lời bằng mã mới → hiển thị hai vòng và hai nguồn riêng sau reload; không tự hoàn tất task. |
+| F03 | Hai lần tạo cùng request key chỉ có một child; request key khác không tạo nhánh. Vòng hai không có nút hỏi tiếp; API từ chối vòng ba hoặc parent chưa answered. |
+| F04 | Parent revision/source body đổi, xóa nguồn/parent, UID thu hồi hoặc group/project thay đổi trước gửi → không gọi provider; kết quả phụ thuộc không được đọc. |
+| F05 | Hạn chờ vòng sau vượt 48 giờ từ root hoặc vượt retention parent → từ chối. Rút ngắn retention root cũng rút child/publication/private outbox; hết hạn không đọc lại dữ liệu. |
+| F06 | Chọn Zalo riêng là thao tác mới, cần grant owner cùng account đủ hạn. Không có grant hoặc grant đổi → chặn; không thừa kế route/consent của vòng đầu. |
+| F07 | Không auth, CHAT-only, owner khác, extra destination field → từ chối. Restart không mất liên kết hai vòng; chưa duyệt không gửi, replay không gửi lại. |
+
+Tự động qua `tests/followup_cases.py` và Integration; browser 1920×1080/390×844 cùng signed fake connector kiểm tra hai vòng thật trên PostgreSQL/CaseEngine. Provider Zalo của luồng hỏi tiếp là giả lập; không gọi đây là live UAT.
+
+Kiểm tra khởi đầu trên AgentTest thật ngày 12/12/2026: chuỗi `@Tên` dạng văn bản lúc 06:42 không nhận phản hồi; chọn tài khoản từ danh sách mention rồi hỏi “bạn là ai vậy?” lúc 06:44 nhận giới thiệu đúng, hiển thị phía người dùng. Không thay đổi quyền nhóm hoặc cấp DM grant khi kiểm tra.
