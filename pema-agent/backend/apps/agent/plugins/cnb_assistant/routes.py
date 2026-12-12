@@ -21,6 +21,7 @@ from .documents import DocumentService
 from .domain import TRANSITIONS, CnbError
 from .group_channels import GroupChannels
 from .group_questions import GroupQuestions
+from .inbox_review import InboxReview
 from .intake import IntakeService
 from .memory import MemoryService
 from .owner_access import OwnerAccess
@@ -833,10 +834,22 @@ def routes(plugin: CnbPlugin) -> APIRouter:
         return await guarded(plugin.update_conversation(actor(request), conversation_id, body.model_dump()))
 
     @router.get("/inbox")
-    async def inbox(request: Request, state: str = "open", project_id: str | None = None) -> dict[str, Any]:
+    async def inbox(
+        request: Request, state: str = "open", project_id: str | None = None, kind: str = "", page: int = 0
+    ) -> dict[str, Any]:
         if state not in {"open", "resolved", "dismissed"}:
             raise HTTPException(422, "state không hợp lệ.")
-        return {"items": await guarded(plugin.inbox(actor(request, project_id), state, project_id))}
+        if kind not in {"", "request", "task", "fact", "event"}:
+            raise HTTPException(422, "Loại mục cần duyệt không hợp lệ.")
+        page = max(0, page)
+        rows = await guarded(
+            plugin.inbox(actor(request, project_id), state, project_id, kind=kind, limit=51, offset=page * 50)
+        )
+        return {"items": rows[:50], "has_more": len(rows) > 50, "page": page}
+
+    @router.get("/projects/{project_id}/inbox/{item_id}")
+    async def inbox_detail(project_id: str, item_id: str, request: Request):
+        return await guarded(InboxReview(plugin).detail(actor(request, project_id), project_id, item_id))
 
     @router.patch("/projects/{project_id}/inbox/{item_id}")
     async def resolve_inbox(project_id: str, item_id: str, body: InboxChange, request: Request):

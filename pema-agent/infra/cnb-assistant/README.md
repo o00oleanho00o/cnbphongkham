@@ -194,3 +194,10 @@ Trợ lý chỉ soạn nháp, không gửi ngay. Mở **Hỏi & theo dõi**, b�
 Tên người lấy từ hồ sơ Con người đã liên kết UID, nhóm phải thuộc cùng tài khoản Zalo với chat riêng và đã cho phép tiếp nhận+trả lời. Trùng tên hoặc nhiều UID thì trợ lý hỏi lại; bạn chọn đúng người trên Web hoặc dùng `UID [mã đã xác minh]` thay tên. UID phải khớp nguyên vẹn, không tự đổi hoa/thường. Không tự đoán từ tên hiển thị. Thiếu nhóm/câu hỏi, phủ định, ví dụ, câu hỏi cách dùng hoặc hẹn gửi tương lai không tạo nháp. Đây là lệnh rõ từ tin hiện tại; chưa xử lý đối thoại nhiều lượt để tự bổ sung người/nhóm còn thiếu.
 
 Chọn “rồi báo tôi” cần quyền chat riêng bao phủ hạn chờ cộng15phút và retention đủ hạn. Nếu chưa đủ, không tạo một phần hoặc tự đổi sang Web; mở Web chọn cách nhận phù hợp. Đổi/thu hồi quyền, tắt server DM, xóa tin gốc hoặc hết hạn sẽ chặn gửi/đọc nội dung phụ thuộc. Không tự bật grant/cases hoặc gửi DM nhân viên. Dùng build migrate rồi recreate assistant, không cần migration mới sau0020; giữ volumes và phiên Zalo.
+## Đọc bằng chứng và xử lý trong Cần duyệt
+
+Mở CNB Assistant → chọn dự án → **Cần duyệt**. Chọn loại mục và trạng thái, rồi mở một mục ở danh sách. Panel bên phải hiển thị đúng yêu cầu/tri thức/công việc hoặc lời báo, kèm nguồn và thời điểm. Với tài liệu, **Đọc đoạn trong tài liệu gốc** mở đúng dòng. Preview bằng chứng tối đa4.000ký tự; đây không phải xác nhận đã đọc toàn bộ tài liệu.
+
+Nhập **Lý do cho mục đang xem** trước khi quyết định. Yêu cầu đi qua đánh giá rồi chấp nhận nội bộ hoặc từ chối/tạm hoãn. Tri thức có thể xác nhận/từ chối; xác nhận không cấp quyền chia sẻ nhóm. Công việc báo xong chỉ thành hoàn thành sau khi chủ xác nhận; xem lịch sử để kiểm lời báo. Tin báo xong chưa gắn với công việc không có nút tự hoàn thành task; chủ kiểm ở Công việc hoặc bỏ qua mục với lý do.
+
+Dùng **Đã xử lý** và **Đã bỏ qua** để xem lại kết quả, nguồn còn hiệu lực và lý do. Mỗi trang50mục; bộ lọc loại giúp tránh phải xem mọi mục cùng lúc. Nguồn mất quyền/hết thời hạn/xóa/sai dự án không hiện nội dung. Các thao tác này không gửi Zalo hoặc tạo cam kết thương mại. Tài liệu tải lên vẫn tra được trong chat riêng ngay, không cần duyệt từng dòng.

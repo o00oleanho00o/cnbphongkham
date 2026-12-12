@@ -159,3 +159,6 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-page .cnb-digest-consent { display:flex; align-items:flex-start; gap:10px; min-height:44px; padding:10px 0; cursor:pointer; }
 .cnb-page .cnb-digest-consent input[type="checkbox"] { width:18px; height:18px; margin-top:3px; flex:0 0 18px; }
 .cnb-page .cnb-digest-consent span { min-width:0; line-height:1.6; }
+
+.cnb-inbox { overflow-wrap:anywhere; }
+.cnb-inbox .cnb-row-button[aria-pressed='true'] { background:#eaf5fc; }

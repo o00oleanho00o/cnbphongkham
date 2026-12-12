@@ -131,3 +131,16 @@ Chủ nhắn riêng “nhắc mình sau 10 phút uống nước” hoặc “nh�
 - C05: Kiểm layout ở1920×1080,1440×900,1280×720,1024×768,390×844, không tràn document. Loading hội thoại khóa gửi để không nhắn nhầm cuộc trò chuyện trước.
 
 C01–C04 đã kiểm qua browser→HTTP→realbackend/Postgres với fakeModel riêng, khôngliveZalo:1task/2completed/1failed,4modelrequests,tasktoolflags[true,true,false,false]. C05 nămviewportkhôngoverflow. Scope/backendregressions theo suite310đãghi trongTEST_REPORT, khônggọilàrerunmớichosliceUI.
+
+## I01–I08 — Cần duyệt có nội dung và nguồn
+
+1. I01: Chọn dự án → Cần duyệt → Yêu cầu cần đánh giá. Đọc đúng tin, UID và thời điểm; nhập lý do, Bắt đầu đánh giá rồi Chấp nhận nội bộ. Không tự gửi tin hoặc tạo cam kết với khách.
+2. I02: Tin “đã hoàn thành” không nêu đúng công việc → Phát biểu cần chủ kiểm tra. Không có nút tự xác nhận công việc; bỏ qua có lý do không đổi task.
+3. I03: Tri thức cần xác nhận → Đọc đoạn trong tài liệu gốc mở đúng nguồn/dòng → quay lại và xác nhận với lý do. Fact và Inbox cùng cập nhật canonical; không cấp quyền chia sẻ nhóm.
+4. I04: Công việc báo xong → đọc lịch sử và lý do báo → Chủ xác nhận công việc đã xong hoặc Yêu cầu làm tiếp. Revision cũ bị từ chối; reported_done vẫn khác completed.
+5. I05: Lọc Chờ xử lý/Đã xử lý/Đã bỏ qua và loại mục. Mỗi trang50mục, page2 không lặp page1, đổi bộ lọc về trang1. Lịch sử đã xử lý chỉ đọc.
+6. I06: Thiếu auth, CHAT-only, sai tenant/project/chủ, private DM tắt/hết quyền, nguồn hết retention: không đọc nội dung qua endpoint chi tiết. Orphan hiển thị nguồn không còn khả dụng và cho bỏ qua có lý do.
+7. I07: Source preview có giới hạn4.000ký tự và nhãn cắt đoạn; tài liệu có nút mở bản gốc. Không biến quote hoặc tên người gửi thành quyền. Lý do rỗng bị chặn, kết quả chỉ hiện thành công khi server xác nhận.
+8. I08: Keyboard Enter mở mục và chuyển focus tới tiêu đề nội dung. Kiểm1920×1080/1440×900/1280×720/1024×768/390×844, không tràn document; xử lý xong tải lại vẫn giữ trạng thái thật.
+
+Bằng chứng:8focusedPostgreSQLtests và full318/318 đã ghi TEST_REPORT; browser fixture dùng realbackend/DB, không liveZalo hoặc Model thật. Main chỉ rollout sau build và teardown fixture. Muốn tra tài liệu dài trong chat riêng không cần tạo/duyệt mọi dòng tri thức.

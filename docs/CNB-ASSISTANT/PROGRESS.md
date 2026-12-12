@@ -640,3 +640,19 @@ Feature **cb9aa41f3e0c7fc3f1f3309145db4cb8c71473c9** đã push và đối chiế
 Browser và PostgreSQL UAT đã ghi ở checkpoint trước; fixture/tabs đã dọn, không còn test process. Không gửi tin Zalo thật ở đơn vị này. Full backend310/310 là bằng chứng của slice nhắc hẹn trước, không diễn giải thành rerun sau UI. Build cuối và C01–C05 đã đạt. Hai thư mục operator chưa track giữ nguyên, không stage .local/secrets/data. Chưa hoàn tất toàn bộ sản phẩm.
 
 Điểm tiếp tục: bổ sung xem nguồn và mở đúng đối tượng trong Action Inbox; kiểm loading/error/retry và điều hướng MyDay khi chưa chọn dự án. Sau đó tiếp tục research công khai có opt-in và các gate backup/restore/retention, live private UAT. Acquire lease trước sửa, đọc checkpoint cuối và không tạo worker hoặc supervisor trùng. Automation44f0987f-4df6-4ba4-8c33-90be1a96bed9 còn hữu ích. Không tự bật DM/cases/lịch hoặc merge base/force-push.
+
+## WIP Cần duyệt: nội dung và bằng chứng — 12/12/2026
+
+Lead tiếp tục cùng lease sau cb9aa41f/schema0021. Đang thêm inbox_review.py, GET chi tiết theo project/item, phân trang và lọc inbox, panel UI đọc đối tượng canonical request/fact/task/event; không schema mới hoặc gửi ngoài. Reviewer đọc nguồn có giới hạn4.000ký tự, timestamp/UID, lịch sử task; action gọi lại API request/fact/task hiện có với revision và lý do. Phát biểu báo xong không tự chọn hoặc hoàn tất task. Nguồn thiếu/sai project/hết retention/DM mất quyền phải che nội dung và giữ khả năng bỏ qua có lý do. Canonical owner được kiểm trước đọc chi tiết.
+
+Hai test PostgreSQL mới đạt2/2PASS1.050s, initialDocker/TypeScript/VitebuildPASSa1fdcf9b; đây chưa phải kiểm chứng cuối. Đang bổ sung negative/auth/pagination/retention tests và browser fixturecnb-inbox-ui-check8092. Main vẫn image92ff649a và không thay quyền/connector. WIP chưa commit hoặc deploy; cần full, Ruff, build cuối, browser1920×1080/390×844 rồi teardown/commit/push. Hai untracked operator giữ nguyên, không thêm supervisor/worker.
+
+## Cần duyệt: kiểm chứng hoàn tất trước rollout — 12/12/2026
+
+Đã nối Inbox với đối tượng canonical request/fact/task/event và bằng chứng riêng trong đúng dự án. Màn có lọc loại/trạng thái, phân trang50mục, đọc bản gốc đúng dòng, lịch sử thay đổi và xử lý có lý do. Xác nhận dùng API/revision hiện có; lời báo xong không tự xác định hoặc hoàn thành task. Nguồn sai scope, mất quyền, hết retention hoặc không còn đối tượng bị che; không tạo bản sao dữ liệu hoặc đường gửi mới. Không có migration mới.
+
+Full mới **318/318 PASS,379.688s**; focused **8/8 PASS,6.282s**. Focused đầu có2errors do test gọi nhầm MemoryService.import_source; đã sửa sang plugin.source và chạy lại đạt. Ruff F/I và format5file đạt; TypeScript/Vite/Docker build đạt, diffcheck đạt sau bỏ một blankline cuối CSS. Sau full chỉ có chỉnh CSS và docs, không thay backend.
+
+Browser fixture cnb-inbox-ui-check8092 dùng backend/DB thật, không connector hoặc Model thật: mở đúng dòng2 tài liệu→duyệt fact; task reported_done→đọc lịch sử→chủ xác nhận completed; observation→intake→đọc UID/timestamp/tin gốc→assessing→accepted; claim không rõ task→bỏ qua có lý do. Reload và lọc lịch sử giữ trạng thái. Đối chiếu DB:1factconfirmed,1taskcompleted,1assessmenttaskopen,3inboxresolved và1dismissed. Không phát sinh gửi ngoài. Keyboard Enter mở mục và focus vào heading chi tiết. Năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 không tràn document (1920/1440/1265/1009/375); consoleerrors[], screenshotdesktop/mobile đã xem.
+
+Fixture đã teardown đúng hai containers/hai volumes/network; tab35/36 đóng và viewport reset. Main vẫncb9aa41f/schema0021/image92ff649a tại checkpoint, không thay quyền thật hoặc restart connector. Next: commit/push đơn vị đã kiểm, recreate riêng assistant, health/heartbeat/0grants/0schedules/0queue, lưu SHA/image rồi releaselease. MyDay navigation/research/backup-restore/retention tổng thể và live private UAT còn mở; không gọi toàn sản phẩm complete.

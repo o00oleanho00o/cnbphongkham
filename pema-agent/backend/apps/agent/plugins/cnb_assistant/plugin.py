@@ -536,20 +536,36 @@ class CnbPlugin:
         }
 
     async def inbox(
-        self, actor: ActorContext, state: str = "open", project_id: str | None = None
+        self,
+        actor: ActorContext,
+        state: str = "open",
+        project_id: str | None = None,
+        *,
+        kind: str = "",
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
         actor.require_owner()
         return await self._all(
             """SELECT id,project_id,reason,entity_type,entity_id,state,resolution,revision,created_at
           FROM agent_rt.cnb_inbox WHERE tenant_id=:tenant AND agent=:agent AND state=:state
-          AND (CAST(:project AS text) IS NULL OR project_id=CAST(:project AS text)) ORDER BY created_at DESC LIMIT 100""",
-            {"state": state, "project": project_id},
+          AND (CAST(:project AS text) IS NULL OR project_id=CAST(:project AS text))
+          AND (:kind='' OR entity_type=:kind) ORDER BY created_at DESC,id LIMIT :limit OFFSET :offset""",
+            {
+                "state": state,
+                "project": project_id,
+                "kind": kind,
+                "limit": max(1, min(100, limit)),
+                "offset": max(0, offset),
+            },
         )
 
     async def resolve_inbox(
         self, actor: ActorContext, project_id: str, item_id: str, values: dict[str, Any]
     ) -> dict[str, Any]:
         actor.require_owner()
+        if not values["reason"].strip():
+            raise CnbError(422, "Cần lý do trước khi xử lý mục cần duyệt.")
         async with self.db.engine.begin() as conn:
             result = await conn.execute(
                 text("""UPDATE agent_rt.cnb_inbox SET state=:state,resolution=:reason,revision=revision+1

@@ -17,6 +17,7 @@ import httpx
 import psycopg
 from cnb_assistant.chat import OwnerChat
 from cnb_assistant.domain import ActorContext, CnbError, transition_task
+from cnb_assistant.inbox_review import InboxReview
 from cnb_assistant.intake import IntakeService
 from cnb_assistant.memory import MemoryService
 from cnb_assistant.people import PeopleService
@@ -29,6 +30,7 @@ from cnb_assistant.tests.dm_digest_cases import DMDigestCases
 from cnb_assistant.tests.dm_question_cases import DMQuestionCases
 from cnb_assistant.tests.followup_cases import FollowupCases
 from cnb_assistant.tests.group_question_cases import GroupQuestionCases
+from cnb_assistant.tests.inbox_review_cases import InboxReviewCases
 from cnb_assistant.tests.owner_diagnostics_cases import OwnerDiagnosticsCases
 from cnb_assistant.tests.owner_dm_cases import OwnerDMCases
 from cnb_assistant.tests.project_brief_cases import ProjectBriefCases
@@ -49,6 +51,7 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
+    InboxReviewCases,
     DMDigestCases,
     DMQuestionCases,
     OwnerDiagnosticsCases,
@@ -1447,6 +1450,49 @@ class Integration(
         await IntakeService(self.plugin).run_batch()
         self.assertEqual((await self.plugin.tasks(self.owner))[0]["state"], "open")
         self.assertEqual((await self.plugin.inbox(self.owner))[0]["reason"], "completion_claim")
+
+    async def test_inbox_review_reads_scoped_request_event_and_requires_reason(self):
+        conversation = await self.conversation()
+        await self.plugin.persist_event(
+            project_id=self.project["id"],
+            conversation_id=conversation["id"],
+            message_id="review-request-1",
+            sender_id="customer",
+            sender_name="Customer fixture",
+            origin="inbound",
+            body="Nhờ gửi bản tổng hợp.",
+            source_at="",
+            require_listen=True,
+        )
+        await IntakeService(self.plugin).run_batch()
+        item = (await self.plugin.inbox(self.owner))[0]
+        detail = await InboxReview(self.plugin).detail(self.owner, self.project["id"], item["id"])
+        self.assertEqual(detail["entity"]["type"], "request")
+        self.assertEqual(detail["evidence"][0]["text"], "Nhờ gửi bản tổng hợp.")
+        with self.assertRaises(CnbError) as missing_reason:
+            await self.plugin.resolve_inbox(
+                self.owner,
+                self.project["id"],
+                item["id"],
+                {"revision": item["revision"], "state": "dismissed", "reason": ""},
+            )
+        self.assertEqual(missing_reason.exception.status, 422)
+
+    async def test_inbox_review_task_exposes_history_and_allowed_owner_transition(self):
+        task = await WorkService(self.plugin).create_task(
+            self.owner, self.project["id"], {"title": "Review reported outcome"}
+        )
+        await WorkService(self.plugin).change_task(
+            self.owner,
+            self.project["id"],
+            task["id"],
+            {"revision": 1, "state": "reported_done", "reason": "Staff claim fixture"},
+        )
+        item = next(i for i in await self.plugin.inbox(self.owner) if i["entity_type"] == "task")
+        detail = await InboxReview(self.plugin).detail(self.owner, self.project["id"], item["id"])
+        self.assertEqual(detail["entity"]["type"], "task")
+        self.assertIn("completed", detail["entity"]["allowed_transitions"])
+        self.assertEqual(detail["history"][0]["to_state"], "reported_done")
 
     async def test_repeated_request_adds_evidence_without_duplicate_work(self):
         conversation = await self.conversation()

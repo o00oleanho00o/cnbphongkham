@@ -33,7 +33,7 @@ export function CnbPage(){
  {tab==='settings'&&<ProfilePage/>}{tab==='people'&&<PeoplePage/>}{tab==='channels'&&<ZaloGroupsPage initialProject={active?.id}/>}
  {needsProject&&!active&&<ui.Card title="Chọn dự án để tiếp tục"><p>Chọn dự án ở thanh phía trên. Mọi tài liệu, chat và công việc sẽ được lưu đúng dự án này.</p><ui.Button onClick={()=>go('projects')}>Tạo hoặc chọn dự án</ui.Button></ui.Card>}
  {active&&tab==='context'&&<ContextPage key={active.id} project={active} onChanged={load} initialEvidence={evidence} onAsk={askDocument}/>}
- {active&&tab==='inbox'&&<InboxPage key={active.id} project={active} onChanged={load}/>}
+ {active&&tab==='inbox'&&<InboxPage key={active.id} project={active} onChanged={load} onOpenSource={openEvidence}/>}
  {active&&tab==='chat'&&<ChatPage key={active.id} project={active} initialMessage={chatDraft} onOpenSource={openEvidence} onOpenReport={openReport}/>}
  {active&&tab==='memory'&&<MemoryPage key={active.id} project={active} onChanged={load} onOpenSource={openEvidence}/>}
  {active&&tab==='work'&&<WorkPage key={active.id} project={active} onChanged={load}/>}
