@@ -211,8 +211,16 @@ Bấm một dòng việc để mở đúng task trên màn Công việc, kể c�
 Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm nay. Nếu chưa tải được danh sách dự án, dùng Làm mới workspace; lỗi không được diễn giải thành chưa có dự án. Nhắc cá nhân tiếp tục ở Lịch & nhắc hẹn, không bắt tạo dự án. MD01–MD08 trong E2E_CASES đã kiểm bằng fixture riêng, không phải nghiệm thu live Zalo owner DM.
 ### Nghiên cứu Web công khai (migration0022)
 
-Mở Nghiên cứu Web → chọn dự án → nhập câu công khai hoặc URLHTTPS → kiểm và tick xác nhận → tìm/đọc → chọn trang → Lưu làm tài liệu riêng độc lập. Nguồn có URL/ngày truy cập và nhãn chưa kiểm chứng; dùng ngay trong AIChat mà không duyệt từng dòng. Nút Thảo luận chỉ soạn nháp, không tự gọi Model. Không cần thêmAPIkey cho DuckDuckGo. Hiện chỉ Web, chưa nhận lệnh nghiên cứu quaZalo.
+Mở Nghiên cứu Web → chọn dự án → nhập câu công khai hoặc URLHTTPS → kiểm và tick xác nhận → tìm/đọc → chọn trang → Lưu làm tài liệu riêng độc lập. Nguồn có URL/ngày truy cập và nhãn chưa kiểm chứng; dùng ngay trong AIChat mà không duyệt từng dòng. Nút Thảo luận chỉ soạn nháp, không tự gọi Model. Không cần thêmAPIkey cho DuckDuckGo. Owner DM có thể tạo nháp; chủ kiểm tra và xác nhận câu tìm trên Web trước khi truy cập mạng (migration0023).
 
 Mỗi lượt5kết quả/3lần đọc,20lượt/24giờ. NguồnPDF/login/JavaScript có thể không đọc được; lỗi không tựretry. Query gửi nguyên văn sau consent, không ghép hồ sơ/dữliệu riêng; chỉHTTPS công khai, chặninternalIP/credential/unsafeRedirect. Pluginflag mặcđịnhfalse, profileCNB bật tính năng nhưng mỗi lượt vẫn cần chủ xác nhận.
 
 Xóa lịch sử nghiên cứu giữ các tài liệu độc lập đã chủ động lưu. Muốn xóa nguồn: Tài liệu → Xóa tài liệu, đọc tên/ảnh hưởng rồi xác nhận. Source-delete dùng revision, xóa tri thức/công việc/cam kết dẫn trực tiếp và vô hiệu nội dung chat/báo cáo phụ thuộc; không khôi phục từ bản nghiên cứu hoặc tựfetchlại. Không thể thu hồi nội dung đã gửi trước đó. Migration dùng runner chuẩn, không chạy lạiSQLcũ; khôngrestart connector để rollout UI/backend này.
+
+## Nghiên cứu từ chat riêng Zalo của chủ
+
+Điều kiện: nick chủ đã được xác minh UID và chủ đã bật Chat riêng Zalo với bạn trong Thiết lập trợ lý. Nhắn “Tìm hiểu: so sánh Kanban và Scrum”, “Nghiên cứu về [chủ đề]”, “Tìm trên web: [câu tìm]” hoặc “Đọc liên kết: [URL HTTPS công khai]”. Agent lưu một nháp riêng, trả đúng tên dự án cần chọn trên Web; chưa truy cập Web hoặc gửi câu tìm ra ngoài. Không nhận lệnh từ nhóm/staff/DM chưa cấp quyền.
+
+Mở Nghiên cứu Web → chọn dự án được nêu trong lời xác nhận (thường là Cá nhân · chủ workspace) → mở dòng Nháp từ chat Zalo riêng. Kiểm tra và chỉnh Nội dung công khai của nháp, chọn cách tra cứu, rồi tick xác nhận và bấm Xác nhận nội dung công khai & tra cứu. Sửa câu tìm hoặc đổi cách tra cứu làm bỏ tick. Chỉ nguyên câu/URL chủ xác nhận được gửi; không thêm hồ sơ, lịch sử hoặc tên dự án. Lệnh có bước gửi tin/hẹn tương lai sẽ hỏi rõ thay vì tự thực hiện.
+
+Lượt nghiên cứu này còn phụ thuộc tin DM gốc, quyền và thời hạn lưu; thu hồi/đổi quyền hoặc xóa nguồn làm lượt không còn khả dụng. Một trang Web chủ đã chủ động lưu thành tài liệu độc lập vẫn được giữ theo chính sách Tài liệu, không chứa câu tìm/tin DM gốc. Không tự gửi kết quả lên nhóm hoặc cho người khác. Trang cần JavaScript/login/PDF có thể không đọc được; lỗi tiêu thụ lượt đọc và không tự thử lại.

@@ -34,9 +34,9 @@ If a release cannot fully pass due to environment or credentials, keep status pa
 ## Kế hoạch tiếp tục sau nghiên cứu Web — 12/12/2026
 
 - [x] Nghiên cứu Web công khai có xác nhận, nguồn độc lập và thao tác xóa: đã triển khai schema0022, full338tests và browser fixture đã ghi TEST_REPORT.
-- [x] Nhận diện đề xuất nghiên cứu từ lời owner: parser thuần và negative journeys đã kiểm; chưa nối runtime, không coi là chức năng Zalo đã dùng được.
-- [ ] Nối owner DM → canonical research draft + ack trong một transaction; provenance từ tin gốc, kiểm quyền/retention, replay/crash, không Model/network trước xác nhận.
-- [ ] Web mở đúng nháp trong dự án của DM, chỉnh câu tìm và consent từng lượt; confirm/search/read/save giữ origin gates. Kiểm real PostgreSQL và browser trước migration/rollout.
+- [x] Nhận diện đề xuất nghiên cứu từ lời owner: parser thuần và negative journeys đã kiểm; đã nối runtime và nghiệm thu fixture ở bước kế tiếp.
+- [x] Nối owner DM → canonical research draft + ack trong một transaction; provenance từ tin gốc, kiểm quyền/retention, replay/crash, không Model/network trước xác nhận.
+- [x] Web mở đúng nháp trong dự án của DM, chỉnh câu tìm và consent từng lượt; confirm/search/read/save giữ origin gates. Kiểm real PostgreSQL và browser trước migration/rollout.
 - [ ] Tiếp tục audit Con người/UID/nhóm, nhiệm vụ/lịch, thảo luận và hỏi người khác; bổ sung case hỏi đáp theo các ranh giới quyền đã thống nhất.
 - [ ] Nghiệm thu backup/restore, retention toàn hệ thống và live private UAT khi chủ đã cấp quyền. Không tự cấp quyền thay chủ.
 

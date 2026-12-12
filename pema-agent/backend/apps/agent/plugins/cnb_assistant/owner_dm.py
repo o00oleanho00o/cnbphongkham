@@ -23,6 +23,8 @@ from .question_drafts import QuestionDrafts
 from .question_intents import question_request
 from .report_intents import report_request
 from .reports import ReportService
+from .research import PublicResearch
+from .research_intents import parse_research, research_request
 
 
 class OwnerDM:
@@ -92,11 +94,19 @@ class OwnerDM:
         citations = []
         project_refs = []
         report_refs = []
-        question_command = question_request(row["body"])
-        digest_command = not question_command and digest_request(row["body"])
-        command = not question_command and not digest_command and bool(COMMAND.search(row["body"]))
+        research_command = research_request(row["body"])
+        research_proposal = parse_research(row["body"]) if research_command else None
+        question_command = not research_command and question_request(row["body"])
+        digest_command = not research_command and not question_command and digest_request(row["body"])
+        command = (
+            not research_command
+            and not question_command
+            and not digest_command
+            and bool(COMMAND.search(row["body"]))
+        )
         announce = (
             not question_command
+            and not research_command
             and not digest_command
             and bool(
                 ANNOUNCE.search(row["body"])
@@ -107,7 +117,11 @@ class OwnerDM:
         publication_draft_id = None
         digest_schedule_id = None
         digest_proposal = None
-        if digest_command:
+        if research_command:
+            answer = (research_proposal or {}).get(
+                "clarify"
+            ) or "Mình sẽ lưu nháp để bạn kiểm tra nội dung công khai trên Web; chưa tra cứu Web."
+        elif digest_command:
             digest_proposal = parse_digest(
                 row["body"], await self.plugin.projects(actor), timezone=row["timezone"]
             )
@@ -125,7 +139,7 @@ class OwnerDM:
                 """SELECT e.body question,r.prepared_text answer,r.citations,r.project_refs,r.report_refs FROM agent_rt.cnb_owner_dm_reply r
               JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
-              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked AND r.publication_draft_id IS NULL AND r.digest_schedule_id IS NULL
+              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked AND r.publication_draft_id IS NULL AND r.digest_schedule_id IS NULL AND NOT r.research_command
               ORDER BY r.created_at DESC,r.event_id DESC LIMIT 8""",
                 {"id": row["conversation_id"], "revision": policy["revision"]},
             )
@@ -189,7 +203,20 @@ class OwnerDM:
             if not self.valid(row, current):
                 await self.cancel(conn, row["event_id"])
                 return {"status": "canceled"}
-            if question_command:
+            if research_command:
+                if research_proposal and research_proposal.get("proposal"):
+                    try:
+                        async with conn.begin_nested():
+                            draft = await PublicResearch(self.plugin).draft_on(
+                                conn, actor, row, current, research_proposal["proposal"]
+                            )
+                        answer = f"Đã lưu nháp nghiên cứu; chưa truy cập Web hoặc gửi câu tìm ra ngoài. Mở Web → Nghiên cứu Web → chọn dự án «{draft['project_title']}», mở nháp từ chat riêng, kiểm tra/chỉnh câu tìm rồi xác nhận nội dung công khai để tra cứu."
+                    except CnbError as err:
+                        answer = (
+                            str(err)
+                            + " Chưa tạo nháp hoặc truy cập Web. Kiểm tra Nghiên cứu Web trên giao diện quản lý."
+                        )
+            elif question_command:
                 try:
                     async with conn.begin_nested():
                         draft = await QuestionDrafts(self.plugin).prepare_on(conn, actor, row, current)
@@ -247,7 +274,7 @@ class OwnerDM:
                         "\nViệc được lưu ở Cá nhân · chủ workspace; bạn chọn dự án khác trên Web nếu cần."
                     )
             await conn.execute(
-                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),publication_draft_id=:publication,digest_schedule_id=:digest_schedule,scope_checked=true
+                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),publication_draft_id=:publication,digest_schedule_id=:digest_schedule,research_command=:research_command,scope_checked=true
               WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' AND prepared_text IS NULL"""),
                 {
                     **self.scope,
@@ -258,6 +285,7 @@ class OwnerDM:
                     "reports": json.dumps(report_refs, ensure_ascii=False),
                     "publication": publication_draft_id,
                     "digest_schedule": digest_schedule_id,
+                    "research_command": bool(research_command),
                 },
             )
         return {"status": "prepared", "event_id": row["event_id"]}

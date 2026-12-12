@@ -17,6 +17,7 @@ from agentcore.harness.tools.builtin.html_text import html_to_text, parse_result
 from agentcore.harness.tools.builtin.netguard import FetchError, fetch, is_public
 from agentcore.harness.tools.builtin.web import SEARCH_URL, _decoded, _is_text
 
+from .digest_origin import check_origin
 from .documents import DocumentService
 from .domain import CnbError
 from .project_briefs import ProjectBriefs
@@ -92,7 +93,7 @@ class PublicResearch:
         if not self.enabled:
             raise CnbError(403, "Nghiên cứu Web đang tắt trong cấu hình server.")
         rows = await self.plugin._all(
-            "SELECT id,revision,retention_days FROM agent_rt.cnb_project WHERE tenant_id=:tenant AND agent=:agent AND id=:project AND status='active'",
+            "SELECT id,title,revision,retention_days FROM agent_rt.cnb_project WHERE tenant_id=:tenant AND agent=:agent AND id=:project AND status='active'",
             {"project": project},
         )
         if not rows:
@@ -108,13 +109,13 @@ class PublicResearch:
               (SELECT r.tenant_id,r.agent,r.id FROM agent_rt.cnb_research r JOIN agent_rt.cnb_project p
               ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND (r.retain_until<=now()
-              OR p.retention_days IS NULL OR r.created_at+make_interval(days=>p.retention_days)<=now())
+              OR r.origin_retain_until<=now() OR p.retention_days IS NULL OR r.created_at+make_interval(days=>p.retention_days)<=now())
               ORDER BY r.created_at LIMIT 100)"""),
                 self.scope,
             )
             await conn.execute(
                 text("""UPDATE agent_rt.cnb_research SET status='failed',error_code='interrupted',finished_at=now()
-              WHERE tenant_id=:tenant AND agent=:agent AND status='searching' AND created_at<now()-interval '1 minute'"""),
+              WHERE tenant_id=:tenant AND agent=:agent AND status='searching' AND coalesce(started_at,created_at)<now()-interval '1 minute'"""),
                 self.scope,
             )
             await conn.execute(
@@ -131,14 +132,22 @@ class PublicResearch:
         await self.project(actor, project)
         await self.expire()
         rows = await self.plugin._all(
-            """SELECT r.id,r.mode,r.query,r.status,r.error_code,r.created_at,r.retain_until,r.fetch_count
+            """SELECT r.*
           FROM agent_rt.cnb_research r JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
           WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.owner_subject=:owner
           AND r.retain_until>now() AND r.created_at+make_interval(days=>p.retention_days)>now()
           ORDER BY r.created_at DESC,r.id LIMIT 21 OFFSET :offset""",
             {"project": project, "owner": actor.subject, "offset": max(0, page) * 20},
         )
-        return {"enabled": True, "items": rows[:20], "has_more": len(rows) > 20, "daily_limit": DAILY_LIMIT}
+        visible = []
+        async with self.plugin.db.engine.connect() as conn:
+            for row in rows[:20]:
+                try:
+                    await self.origin_on(conn, actor, row)
+                except CnbError:
+                    continue
+                visible.append(row)
+        return {"enabled": True, "items": visible, "has_more": len(rows) > 20, "daily_limit": DAILY_LIMIT}
 
     async def detail(self, actor, project, research):
         await self.project(actor, project)
@@ -151,6 +160,8 @@ class PublicResearch:
         )
         if not rows:
             raise CnbError(404, "Lượt nghiên cứu không còn trong phạm vi hoặc thời hạn lưu.")
+        async with self.plugin.db.engine.connect() as conn:
+            await self.origin_on(conn, actor, rows[0])
         pages = await self.plugin._all(
             """SELECT v.id,v.url,v.final_url,v.title,v.status,v.body,v.cut,v.error_code,v.finished_at,
           v.source_id,s.content_hash source_hash,s.line_count FROM agent_rt.cnb_research_page v
@@ -185,16 +196,180 @@ class PublicResearch:
             url, max_bytes=500000, timeout_s=12, max_redirects=3, url_policy=outbound_policy, **kwargs
         )
 
+    async def origin_on(self, conn, actor, row, *, lock=False):
+        try:
+            origin = await check_origin(self.plugin, conn, actor, row, datetime.now(UTC), lock=lock)
+        except CnbError as error:
+            raise CnbError(
+                404, "Tin gốc hoặc quyền chat riêng của lượt nghiên cứu không còn hợp lệ."
+            ) from error
+        if origin and origin["policy"]["project_id"] != row["project_id"]:
+            raise CnbError(404, "Nguồn nghiên cứu không thuộc dự án của chat riêng này.")
+        return origin
+
+    @staticmethod
+    def input_values(project, values):
+        mode, query = values["mode"], values["query"].strip()
+        if (
+            mode not in {"search", "url"}
+            or not query
+            or "\x00" in query
+            or len(query) > (400 if mode == "search" else 2000)
+        ):
+            raise CnbError(422, "Nhập câu tìm kiếm tối đa 400 ký tự hoặc liên kết HTTPS tối đa 2.000 ký tự.")
+        if mode == "url":
+            query = public_url(query)
+        return mode, query, hashlib.sha256(f"{project}:{mode}:{query}".encode()).hexdigest()
+
+    async def draft_on(self, conn, actor, event, policy, proposal):
+        project = event["project_id"]
+        p = await self.project(actor, project)
+        if proposal.get("confirm_public") is not False:
+            raise CnbError(422, "Tin riêng chỉ được tạo nháp chưa có quyền tra cứu Web.")
+        mode, query, digest = self.input_values(project, proposal)
+        bound = {
+            "project_id": project,
+            "origin_event_id": event["event_id"],
+            "origin_access_revision": policy["revision"],
+            "origin_retain_until": event["received_at"] + timedelta(days=policy["retention_days"]),
+            "origin_content_hash": hashlib.sha256(event["body"].encode()).hexdigest(),
+        }
+        origin = await self.origin_on(conn, actor, bound, lock=True)
+        if not origin:
+            raise CnbError(422, "Thiếu nguồn chat riêng để tạo nháp.")
+        await self.lock(conn, actor)
+        old = (
+            await conn.execute(
+                text(
+                    "SELECT id FROM agent_rt.cnb_research WHERE tenant_id=:tenant AND agent=:agent AND origin_event_id=:event"
+                ),
+                {**self.scope, "event": event["event_id"]},
+            )
+        ).scalar_one_or_none()
+        if old:
+            return {"id": old, "project_title": p["title"], "duplicate": True}
+        count = (
+            await conn.execute(
+                text(
+                    """SELECT count(*) FROM agent_rt.cnb_research r JOIN agent_rt.cnb_event e
+                  ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.origin_event_id)
+                  JOIN agent_rt.cnb_owner_dm a ON (a.tenant_id,a.agent,a.conversation_id)=(e.tenant_id,e.agent,e.conversation_id)
+                  WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.owner_subject=:owner AND r.status='draft'
+                  AND a.enabled AND a.expires_at>now() AND a.revision=r.origin_access_revision AND r.retain_until>now()
+                  AND e.received_at+make_interval(days=>a.retention_days)>now()"""
+                ),
+                {**self.scope, "owner": actor.subject},
+            )
+        ).scalar_one()
+        if count >= 20:
+            raise CnbError(429, "Đã có 20 nháp nghiên cứu. Xử lý hoặc xóa nháp cũ trên Web trước.")
+        research = uuid.uuid4().hex
+        await ProjectBriefs(self.plugin).verify(
+            actor, [{"project_id": project, "revision": p["revision"]}], conn=conn, lock=True
+        )
+        await conn.execute(
+            text("""INSERT INTO agent_rt.cnb_research(tenant_id,agent,id,project_id,owner_subject,request_key,input_hash,mode,query,status,retain_until,
+          origin_event_id,origin_access_revision,origin_retain_until,origin_content_hash)
+          VALUES(:tenant,:agent,:id,:project,:owner,:key,:hash,:mode,:query,'draft',:retain,:event,:revision,:origin_retain,:origin_hash)"""),
+            {
+                **self.scope,
+                "id": research,
+                "project": project,
+                "owner": actor.subject,
+                "key": "dm-research-" + event["event_id"],
+                "hash": digest,
+                "mode": mode,
+                "query": query,
+                "retain": min(
+                    datetime.now(UTC) + timedelta(days=p["retention_days"]), origin["retain_until"]
+                ),
+                "event": event["event_id"],
+                "revision": policy["revision"],
+                "origin_retain": origin["retain_until"],
+                "origin_hash": bound["origin_content_hash"],
+            },
+        )
+        await self.plugin._audit(conn, actor, "research.drafted", "research", research)
+        return {"id": research, "project_title": p["title"], "duplicate": False}
+
+    async def confirm(self, actor, project, research, values):
+        p = await self.project(actor, project)
+        row = await self.detail(actor, project, research)
+        if not values.get("confirm_public"):
+            raise CnbError(422, "Kiểm tra câu tìm và xác nhận nội dung công khai trước khi tra cứu.")
+        mode, query, digest = self.input_values(project, values)
+        old = False
+        async with self.plugin.db.engine.begin() as conn:
+            await self.origin_on(conn, actor, row, lock=True)
+            await self.lock(conn, actor)
+            current = (
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT * FROM agent_rt.cnb_research WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND owner_subject=:owner FOR UPDATE"
+                        ),
+                        {**self.scope, "id": research, "owner": actor.subject},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if not current:
+                raise CnbError(404, "Nháp nghiên cứu đã xóa hoặc không còn khả dụng.")
+            if current["status"] != "draft":
+                if current["input_hash"] != digest:
+                    raise CnbError(
+                        409, "Lượt đã được xác nhận với nội dung khác. Mở kết quả hoặc tạo lượt mới."
+                    )
+                old = True
+            else:
+                await self.not_busy(conn, actor)
+                await self.check_budget(conn, actor)
+                await ProjectBriefs(self.plugin).verify(
+                    actor, [{"project_id": project, "revision": p["revision"]}], conn=conn, lock=True
+                )
+                initial = (
+                    [{"title": query, "url": query, "snippet": "Liên kết do chủ xác nhận trên Web."}]
+                    if mode == "url"
+                    else []
+                )
+                await conn.execute(
+                    text("""UPDATE agent_rt.cnb_research SET mode=:mode,query=:query,input_hash=:hash,status=:status,results=CAST(:results AS jsonb),started_at=now(),finished_at=NULL,error_code=NULL
+                  WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                    {
+                        **self.scope,
+                        "id": research,
+                        "mode": mode,
+                        "query": query,
+                        "hash": digest,
+                        "status": "ready" if mode == "url" else "searching",
+                        "results": json.dumps(initial),
+                    },
+                )
+                await self.plugin._audit(conn, actor, "research.started", "research", research)
+        if old:
+            return await self.detail(actor, project, research)
+        if mode == "url":
+            return await self.read(actor, project, research, query, confirm_public=True)
+        return await self.search(actor, project, research, p, query)
+
+    async def check_budget(self, conn, actor):
+        count = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM agent_rt.cnb_audit WHERE tenant_id=:tenant AND agent=:agent AND actor=:owner AND action='research.started' AND at>now()-interval '24 hours'"
+                ),
+                {**self.scope, "owner": actor.subject},
+            )
+        ).scalar_one()
+        if count >= DAILY_LIMIT:
+            raise CnbError(429, "Đã đủ 20 lượt nghiên cứu trong 24 giờ. Chưa gửi thêm yêu cầu ra ngoài.")
+
     async def start(self, actor, project, values):
         p = await self.project(actor, project)
         if not values.get("confirm_public"):
             raise CnbError(422, "Cần xác nhận nguyên nội dung này là công khai và cho phép gửi ra ngoài.")
-        mode, query = values["mode"], values["query"].strip()
-        if mode not in {"search", "url"} or not query or len(query) > (400 if mode == "search" else 2000):
-            raise CnbError(422, "Nhập câu tìm kiếm tối đa400ký tự hoặc liên kết HTTPS tối đa2000ký tự.")
-        if mode == "url":
-            query = public_url(query)
-        digest = hashlib.sha256(f"{project}:{mode}:{query}".encode()).hexdigest()
+        mode, query, digest = self.input_values(project, values)
         await self.expire()
         key = values["request_key"]
         if not 8 <= len(key) <= 100:
@@ -225,19 +400,10 @@ class PublicResearch:
                 research = old["id"]
             else:
                 await self.not_busy(conn, actor)
-                count = (
-                    await conn.execute(
-                        text(
-                            "SELECT count(*) FROM agent_rt.cnb_audit WHERE tenant_id=:tenant AND agent=:agent AND actor=:owner AND action='research.started' AND at>now()-interval '24 hours'"
-                        ),
-                        {**self.scope, "owner": actor.subject},
-                    )
-                ).scalar_one()
-                if count >= DAILY_LIMIT:
-                    raise CnbError(429, "Đã đủ20lượt nghiên cứu trong24giờ. Chưa gửi thêm yêu cầu ra ngoài.")
+                await self.check_budget(conn, actor)
                 await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_research(tenant_id,agent,id,project_id,owner_subject,request_key,input_hash,mode,query,status,results,retain_until)
-                  VALUES(:tenant,:agent,:id,:project,:owner,:key,:hash,:mode,:query,:status,CAST(:results AS jsonb),:retain)"""),
+                    text("""INSERT INTO agent_rt.cnb_research(tenant_id,agent,id,project_id,owner_subject,request_key,input_hash,mode,query,status,results,retain_until,started_at)
+                  VALUES(:tenant,:agent,:id,:project,:owner,:key,:hash,:mode,:query,:status,CAST(:results AS jsonb),:retain,now())"""),
                     {
                         **self.scope,
                         "id": research,
@@ -257,6 +423,10 @@ class PublicResearch:
             return await self.detail(actor, project, research)
         if mode == "url":
             return await self.read(actor, project, research, query, confirm_public=True)
+        return await self.search(actor, project, research, p, query)
+
+    async def search(self, actor, project, research, p, query):
+        await self.detail(actor, project, research)
         code, results = None, []
         try:
             page = await self.network(SEARCH_URL, form={"q": query, "b": ""})
@@ -275,6 +445,7 @@ class PublicResearch:
             await ProjectBriefs(self.plugin).verify(
                 actor, [{"project_id": project, "revision": p["revision"]}]
             )
+            await self.detail(actor, project, research)
         except FetchError as error:
             code = error.kind
         except CnbError:
@@ -301,6 +472,7 @@ class PublicResearch:
             raise CnbError(422, "Chỉ đọc liên kết đã xem trong kết quả của lượt công khai này.")
         page_id, old = uuid.uuid4().hex, None
         async with self.plugin.db.engine.begin() as conn:
+            await self.origin_on(conn, actor, row, lock=True)
             await self.lock(conn, actor)
             old = (
                 await conn.execute(
@@ -357,6 +529,7 @@ class PublicResearch:
             await ProjectBriefs(self.plugin).verify(
                 actor, [{"project_id": project, "revision": p["revision"]}]
             )
+            await self.detail(actor, project, research)
         except FetchError as error:
             code = error.kind
         except CnbError:
@@ -384,6 +557,7 @@ class PublicResearch:
         if not any(v["id"] == page_id for v in row["pages"]):
             raise CnbError(404, "Trang không thuộc lượt nghiên cứu này.")
         async with self.plugin.db.engine.begin() as conn:
+            await self.origin_on(conn, actor, row, lock=True)
             await self.lock(conn, actor)
             await ProjectBriefs(self.plugin).verify(
                 actor, [{"project_id": project, "revision": p["revision"]}], conn=conn, lock=True
@@ -397,8 +571,10 @@ class PublicResearch:
                     )
                 )
                 .mappings()
-                .one()
+                .first()
             )
+            if not page:
+                raise CnbError(404, "Trang nghiên cứu đã xóa hoặc không còn khả dụng.")
             if page["source_id"]:
                 return {"source_id": page["source_id"], "duplicate": True}
             if page["status"] != "ready" or not page["body"]:

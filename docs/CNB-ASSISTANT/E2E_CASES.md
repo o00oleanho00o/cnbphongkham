@@ -238,3 +238,17 @@ API PostgreSQL3focused PASS3.765s: counts đúng scope/archived/deferred, canoni
 7. WR07: Local/private/linkcócredential/redirectdowngrade/privateDNS bị chặn; TLS/DNSpin, khôngcookie/auth quaredirect. Boundsbytes/deadline/redirect và3pageattempt kểcảlỗi;20lượt/ngày khôngreset khi xóahistory.
 8. WR08: Tắtfeature/đổi project/revoke giữa fetch chặnbody; TTL hoặc giảmretention xóabảnđọctạm, cleanup vẫn chạy khi featureoff. Chỉ chủ/cùngtenant-agent-project; khôngpublish nguồn ra nhóm.
 9. WR09: Browser1920×1080/1440×900/1280×720/1024×768/390×844 khôngoverflow; loading/failure/historyreload/focusheading/xóa cófeedback. Khôngconnector hoặcAPIkey thật trongfixture; chỉ querycôngkhai raWeb.
+## Owner DM tạo nháp nghiên cứu — DR01–DR10
+
+1. DR01: UID chủ/đúng account/quyền DM còn hạn → lệnh nghiên cứu tạo1canonical draft +1ack riêng trong transaction, không Model/network/nhóm. Replay và assistant restart giữ1nháp/1ack.
+2. DR02: Nháp chỉ được đọc trong đúng workspace/project và bởi chủ canonical. CHAT-only/thiếu auth/sai chủ/giả body bị chặn; confirm_public=false không network. Nguyên câu tìm được chủ chỉnh trên Web mới đi ra ngoài.
+3. DR03: Tick rồi sửa query/mode → bỏ tick, nút confirm disabled. Nháp có nguồn và hạn lưu; không gắn query vào deep link. Xác nhận đồng thời/replay chỉ một network query; payload khác sau confirm trả409.
+4. DR04: Draft tạo lâu trước đó không bị ghi interrupted khi vừa confirm: started_at tách created_at. Crash trước ack rollback toàn bộ; restart pending không tự chạy draft.
+5. DR05: Revoke/featureoff/hash tin gốc đổi chặn list/detail/confirm/read/save và direct API. Revoke trong fetch làm bỏ results, không giữ nội dung đã thu hồi hoặc tự retry.
+6. DR06: Giảm retention/TTL/xóa tin nguồn cascade nghiên cứu/page; partialorigin bị DBconstraint từ chối. Đọc nguồn và output không vượt thời hạn tin gốc.
+7. DR07: Budget20lượt/24giờ được kiểm tại confirm; draft không phải consent hoặc started search. Draft backlog và pageattempt có giới hạn; nhắc/lịch/việc/gửi/hỏi nhóm không bị parser chiếm luồng.
+8. DR08: Kết quả ngoài chưa kiểm chứng; đọc/lưu nguồn có URL/ngày, body không chép query/DM riêng. Explicit independent source vẫn còn sau revoke/xóa lịch sử; không tự công bố fact hoặc hoàn tất task.
+9. DR09: Real Web query trả kết quả; trang empty có lỗi rõ và tiêu thụ1attempt, không retry; chọn nguồn khác đọc/lưu/mở đúng bằng chứng. Browser1920×1080 và4viewport nhỏ hơn không overflow, keyboard/focus và consent có phản hồi thật.
+10. DR10: Signed callback→worker→fake USER ack→Web consent→public fetch→source→assistant recreate/replay→revoke. Phân biệt fakeconnector/0Model với live Zalo; không gửi thật khi chạy fixtures.
+
+Bằng chứng slice: focused12tests PostgreSQL27.528s; full359/359431.075s (gồm9parser tests từ nền trước); browser/protocol fixture và mạng công khai thật đã ghi TEST_REPORT. Không đồng nghĩa đã nghiệm thu nick Zalo thật hoặc toàn sản phẩm hoàn chỉnh.

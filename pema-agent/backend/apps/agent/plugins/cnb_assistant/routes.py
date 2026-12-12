@@ -332,6 +332,12 @@ class ResearchRead(Body):
     confirm_public: bool = False
 
 
+class ResearchConfirm(Body):
+    mode: Literal["search", "url"]
+    query: str = Field(min_length=1, max_length=2000)
+    confirm_public: bool = False
+
+
 class DigestUpdate(DigestConfig):
     revision: int = Field(ge=1)
 
@@ -377,6 +383,12 @@ def routes(plugin: CnbPlugin) -> APIRouter:
                 body.url,
                 confirm_public=body.confirm_public,
             )
+        )
+
+    @router.post("/projects/{project_id}/research/{research_id}/confirm")
+    async def research_confirm(project_id: str, research_id: str, body: ResearchConfirm, request: Request):
+        return await guarded(
+            research.confirm(actor(request, project_id), project_id, research_id, body.model_dump())
         )
 
     @router.post("/projects/{project_id}/research/{research_id}/pages/{page_id}/save")

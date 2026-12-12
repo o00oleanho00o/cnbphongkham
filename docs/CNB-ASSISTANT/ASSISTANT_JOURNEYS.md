@@ -156,6 +156,14 @@ Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm n
 
 Chủ mở Nghiên cứu Web, chọn dự án có thời hạn lưu, nhập nguyên câu tìm kiếm công khai hoặc URL HTTPS và xác nhận cho đúng lượt. Mỗi lượt tối đa5kết quả/3lần đọc (gồm lỗi);20lượt/24giờ, không tự gửi lại khi đứt kết nối. Câu tìm được gửi nguyên văn đến DuckDuckGo; không ghép hồ sơ hoặc dữ liệu riêng. Không cần thêm APIkey. Web ngoài chưa được kiểm chứng và không cấp quyền điều khiển trợ lý.
 
-Đọc kết quả → kiểm nguồn cuối/ngày truy cập/nhãn cắt → Lưu làm tài liệu riêng độc lập → Mở tài liệu đã lưu. Tài liệu dùng được ngay trong chat riêng, không cần duyệt từng dòng. Thảo luận từ tài liệu đã lưu chỉ điền nháp AIChat, chủ kiểm tra và gửi. Chưa có lệnh nghiên cứu từ Zalo hoặc auto-summary trong slice này.
+Đọc kết quả → kiểm nguồn cuối/ngày truy cập/nhãn cắt → Lưu làm tài liệu riêng độc lập → Mở tài liệu đã lưu. Tài liệu dùng được ngay trong chat riêng, không cần duyệt từng dòng. Thảo luận từ tài liệu đã lưu chỉ điền nháp AIChat, chủ kiểm tra và gửi. Chủ có thể nhắn Zalo riêng để tạo nháp theo luồng bên dưới; chưa tự tổng hợp hoặc gửi kết quả ra nhóm.
 
 Xóa lịch sử lượt nghiên cứu chỉ xóa bản đọc tạm. Bản đã chủ động lưu là tài liệu độc lập, chủ xóa tại Tài liệu → Xóa tài liệu → đọc tên/ảnh hưởng rồi xác nhận. Nút dùng revision canonical, xóa cả tri thức/công việc/cam kết dẫn trực tiếp, làm vô hiệu kết quả phụ thuộc; không khôi phục từ researchpage hoặc tự đọc lại URL. Nội dung đã gửi ra ngoài không thể thu hồi.
+
+## Nghiên cứu từ chat riêng Zalo của chủ
+
+Điều kiện: nick chủ đã được xác minh UID và chủ đã bật Chat riêng Zalo với bạn trong Thiết lập trợ lý. Nhắn “Tìm hiểu: so sánh Kanban và Scrum”, “Nghiên cứu về [chủ đề]”, “Tìm trên web: [câu tìm]” hoặc “Đọc liên kết: [URL HTTPS công khai]”. Agent lưu một nháp riêng, trả đúng tên dự án cần chọn trên Web; chưa truy cập Web hoặc gửi câu tìm ra ngoài. Không nhận lệnh từ nhóm/staff/DM chưa cấp quyền.
+
+Mở Nghiên cứu Web → chọn dự án được nêu trong lời xác nhận (thường là Cá nhân · chủ workspace) → mở dòng Nháp từ chat Zalo riêng. Kiểm tra và chỉnh Nội dung công khai của nháp, chọn cách tra cứu, rồi tick xác nhận và bấm Xác nhận nội dung công khai & tra cứu. Sửa câu tìm hoặc đổi cách tra cứu làm bỏ tick. Chỉ nguyên câu/URL chủ xác nhận được gửi; không thêm hồ sơ, lịch sử hoặc tên dự án. Lệnh có bước gửi tin/hẹn tương lai sẽ hỏi rõ thay vì tự thực hiện.
+
+Lượt nghiên cứu này còn phụ thuộc tin DM gốc, quyền và thời hạn lưu; thu hồi/đổi quyền hoặc xóa nguồn làm lượt không còn khả dụng. Một trang Web chủ đã chủ động lưu thành tài liệu độc lập vẫn được giữ theo chính sách Tài liệu, không chứa câu tìm/tin DM gốc. Không tự gửi kết quả lên nhóm hoặc cho người khác. Trang cần JavaScript/login/PDF có thể không đọc được; lỗi tiêu thụ lượt đọc và không tự thử lại.
