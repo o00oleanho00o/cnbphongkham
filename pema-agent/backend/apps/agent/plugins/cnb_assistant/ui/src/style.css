@@ -42,6 +42,7 @@ main:has(> .cnb-page) { max-width:none; }
 .cnb-metric { display:flex; justify-content:space-between; align-items:end; gap:12px; color:#536878; }
 .cnb-metric strong { color:#083a6e; font-size:28px; }
 .cnb-columns { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; }
+.cnb-columns > * { min-width:0; }
 .cnb-create { margin-bottom:16px; }
 .cnb-create label { display:block; font-size:12px; font-weight:650; margin-bottom:6px; }
 .cnb-create-row { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }

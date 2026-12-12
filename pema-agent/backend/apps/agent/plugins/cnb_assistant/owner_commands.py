@@ -12,7 +12,7 @@ from .domain import ActorContext
 from .work import WorkService
 
 COMMAND = re.compile(
-    r"\b(lên lịch|tạo (?:task|việc|công việc)|thêm (?:task|việc|công việc)|ghi (?:việc|lịch)|nhắc tôi)\b",
+    r"\b(lên lịch|tạo (?:task|việc|công việc)|thêm (?:task|việc|công việc)|ghi (?:việc|lịch)|nhắc\s+(?:tôi|mình))\b",
     re.I,
 )
 ANNOUNCE = re.compile(
@@ -172,7 +172,7 @@ class OwnerCommands:
         from .reminders import REMIND, ReminderService
 
         if REMIND.search(row["body"]):
-            return {**response,"text":await ReminderService(self.plugin).command_on(conn,row,identity)}
+            return {**response, "text": await ReminderService(self.plugin).command_on(conn, row, identity)}
         parsed = parse_owner_task(
             row["body"], row.get("source_at") or row["received_at"], row.get("timezone") or "Asia/Ho_Chi_Minh"
         )
@@ -201,5 +201,10 @@ class OwnerCommands:
         )
         return {
             **response,
-            "text": f"Đã lưu việc «{parsed['title']}» — {when}. Bạn xem trong Công việc. " + ("Yêu cầu này chưa đặt lời nhắc. Để được nhắc đúng giờ, hãy nói “nhắc tôi…” kèm thời điểm hoặc dùng Lịch & nhắc hẹn trên Web." if getattr(self.plugin.ctx,"config",{}).get("reminders_enabled",False) else "Đây là lịch nội bộ; thông báo nhắc tự động chưa được bật."),
+            "text": f"Đã lưu việc «{parsed['title']}» — {when}. Bạn xem trong Công việc. "
+            + (
+                "Yêu cầu này chưa đặt lời nhắc. Để được nhắc đúng giờ, hãy nói “nhắc tôi…” kèm thời điểm hoặc dùng Lịch & nhắc hẹn trên Web."
+                if getattr(self.plugin.ctx, "config", {}).get("reminders_enabled", False)
+                else "Đây là lịch nội bộ; thông báo nhắc tự động chưa được bật."
+            ),
         }

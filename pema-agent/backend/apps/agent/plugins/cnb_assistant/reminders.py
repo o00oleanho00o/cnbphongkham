@@ -19,6 +19,7 @@ from .owner_commands import META_QUESTION, NEGATED, parse_owner_task
 
 REMIND = re.compile(r"\bnhắc\s+(?:tôi|mình)\b", re.I)
 RELATIVE = re.compile(r"\bsau\s*(\d{1,5})\s*(phút|giờ|ngày)\b", re.I)
+CLOCK = re.compile(r"(?<!\d)\d{1,2}\s*(?:h|giờ|:)(?:\s*\d{1,2})?", re.I)
 
 
 def parse_reminder(message, at, timezone="Asia/Ho_Chi_Minh"):
@@ -34,12 +35,39 @@ def parse_reminder(message, at, timezone="Asia/Ho_Chi_Minh"):
         return {
             "clarify": "Mình chưa đặt nhắc vì tin nhắn có phủ định, trích dẫn hoặc đang hỏi về cách dùng. Bạn gửi lại yêu cầu muốn thực hiện nhé."
         }
+    polite = re.fullmatch(r"\s*(?:(?:hãy|bạn|có thể|giúp tôi|nhờ bạn|nhờ|làm ơn|tôi muốn)\s+)*", prefix, re.I)
+    mention = (
+        prefix.lstrip().startswith("@")
+        and len(prefix) <= 100
+        and not re.search(r"[\r\n:;.!?]|\b(?:đã|hôm qua|nói|kể|bảo|rằng)\b", prefix, re.I)
+    )
+    if not polite and not mention:
+        return {
+            "clarify": "Tin đang kể lại hoặc chưa rõ là yêu cầu hiện tại. Bạn ghi “nhắc tôi…” kèm một thời điểm và nội dung; chưa đặt nhắc."
+        }
     if not at or at.tzinfo is None:
         raise ValueError("Reminder parsing requires a timezone-aware source time")
-    local = at.astimezone(ZoneInfo(timezone))
+    try:
+        local = at.astimezone(ZoneInfo(timezone))
+    except (ZoneInfoNotFoundError, ValueError):
+        return {"clarify": "Múi giờ chưa hợp lệ. Kiểm tra trên Web trước khi đặt nhắc."}
     body = message[matched.end() :].strip(" ,:.")
-    relative = RELATIVE.search(body)
+    if re.match(r"(?:(?:từ|vào)\s+)?(?:mỗi|hằng|hàng)\s*(?:ngày|sáng|tuần|tháng)\b", body, re.I):
+        return {
+            "clarify": "Nhắc hẹn hiện hỗ trợ một lần. Bạn nêu một ngày/giờ cụ thể; mình chưa tạo lịch lặp hoặc lời nhắc."
+        }
+    relatives = list(RELATIVE.finditer(body))
+    if len(relatives) > 1:
+        return {
+            "clarify": "Có nhiều khoảng thời gian trong yêu cầu. Chọn một thời điểm muốn được nhắc; chưa đặt nhắc."
+        }
+    relative = relatives[0] if relatives else None
     if relative:
+        before = body[: relative.start()]
+        if CLOCK.search(before) or re.search(r"\b(?:ngày mai|hôm nay|mai)\b|\d{1,2}/\d{1,2}", before, re.I):
+            return {
+                "clarify": "Yêu cầu có cả giờ cụ thể và khoảng chờ. Bạn chọn một cách đặt thời điểm; chưa đặt nhắc."
+            }
         amount = int(relative[1])
         unit = relative[2].lower()
         seconds = amount * {"phút": 60, "giờ": 3600, "ngày": 86400}[unit]
@@ -48,13 +76,28 @@ def parse_reminder(message, at, timezone="Asia/Ho_Chi_Minh"):
         title = (body[: relative.start()] + " " + body[relative.end() :]).strip(" ,:.")
         if not title:
             return {"clarify": "Bạn muốn mình nhắc việc gì? Chưa có nhắc hẹn nào được tạo."}
-        return {"title": " ".join(title.split())[:500], "remind_at": local + timedelta(seconds=seconds)}
+        return {
+            "title": " ".join(title.split())[:500],
+            "remind_at": (at.astimezone(UTC) + timedelta(seconds=seconds)).astimezone(local.tzinfo),
+        }
     body = re.sub(r"\b(mai|nay)(?=\d)", r"\1 ", body, flags=re.I)
+    if len(list(CLOCK.finditer(body))) > 1:
+        return {"clarify": "Có nhiều giờ trong yêu cầu. Bạn chọn một ngày/giờ cụ thể; chưa đặt nhắc."}
     parsed = parse_owner_task("nhắc tôi " + body, at, timezone)
     if "clarify" in parsed:
         return parsed
     if parsed["title"] == "Lịch hẹn của chủ workspace":
         return {"clarify": "Bạn muốn mình nhắc việc gì vào thời điểm này? Chưa có nhắc hẹn nào được tạo."}
+    plain = parsed["due_at"].replace(tzinfo=None)
+    choices = set()
+    for fold in (0, 1):
+        candidate = plain.replace(tzinfo=local.tzinfo, fold=fold).astimezone(UTC)
+        if candidate.astimezone(local.tzinfo).replace(tzinfo=None) == plain:
+            choices.add(candidate)
+    if len(choices) != 1:
+        return {
+            "clarify": "Giờ này không tồn tại hoặc bị lặp do đổi giờ mùa hè. Chọn giờ rõ trên Web hoặc dùng “sau … phút/giờ”; chưa đặt nhắc."
+        }
     return {"title": parsed["title"], "remind_at": parsed["due_at"]}
 
 
@@ -81,6 +124,8 @@ class ReminderService:
             raise CnbError(403, "Nhắc hẹn riêng thuộc chủ workspace đã xác minh.")
 
     async def route_on(self, conn, identity_id, owner, *, lock=False):
+        if not getattr(self.plugin.ctx, "config", {}).get("owner_dm_enabled", False):
+            return None
         found = (
             (
                 await conn.execute(
@@ -95,9 +140,10 @@ class ReminderService:
         )
         if not found:
             return None
-        return await OwnerAccess(self.plugin).active(
+        policy = await OwnerAccess(self.plugin).active(
             found["conversation_id"], found["thread_id"], conn=conn, lock=lock
         )
+        return policy if policy and policy["expires_at"] > self.clock() else None
 
     async def create(self, actor, values):
         async with self.plugin.db.engine.begin() as conn:
@@ -293,14 +339,21 @@ class ReminderService:
         rows = await self.plugin._all(
             """SELECT r.id,r.title,r.project_id,p.title project_title,r.remind_at,r.timezone,r.route,
           r.status,r.revision,r.created_at,r.finished_at,r.acknowledged_at,r.error_code,r.prepared_text,
-          CASE WHEN p.status<>'active' THEN false WHEN r.route='web' THEN true ELSE coalesce(a.enabled AND a.expires_at>now() AND a.revision=r.access_revision AND i.is_owner,false) END route_valid
+          i.account,i.external_id recipient_uid,a.expires_at route_expires_at,
+          CASE WHEN p.status<>'active' THEN false WHEN r.route='web' THEN true ELSE coalesce(:dm_enabled AND a.enabled AND a.expires_at>now() AND a.revision=r.access_revision AND i.is_owner,false) END route_valid
           FROM agent_rt.cnb_reminder r JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
           LEFT JOIN agent_rt.cnb_owner_dm a ON (a.tenant_id,a.agent,a.identity_id)=(r.tenant_id,r.agent,r.identity_id)
           LEFT JOIN agent_rt.cnb_identity i ON (i.tenant_id,i.agent,i.id)=(r.tenant_id,r.agent,r.identity_id)
           WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.owner_subject=:owner
           AND (:project='' OR r.project_id=:project) AND (:status='' OR r.status=:status)
           ORDER BY (r.status IN ('pending','blocked') OR (r.status='web_ready' AND r.acknowledged_at IS NULL)) DESC,r.remind_at,r.id LIMIT 51 OFFSET :offset""",
-            {"owner": actor.subject, "project": project_id, "status": status, "offset": max(0, page) * 50},
+            {
+                "owner": actor.subject,
+                "project": project_id,
+                "status": status,
+                "offset": max(0, page) * 50,
+                "dm_enabled": bool(getattr(self.plugin.ctx, "config", {}).get("owner_dm_enabled", False)),
+            },
         )
         runtime = await self.plugin._all(
             "SELECT last_tick_at,last_error_code FROM agent_rt.cnb_reminder_runtime WHERE tenant_id=:tenant AND agent=:agent",
@@ -312,6 +365,7 @@ class ReminderService:
             "has_more": len(rows) > 50,
             "page": max(0, page),
             "worker_enabled": getattr(self.plugin.ctx, "config", {}).get("reminders_enabled", False),
+            "owner_dm_enabled": bool(getattr(self.plugin.ctx, "config", {}).get("owner_dm_enabled", False)),
         }
 
     async def acknowledge(self, actor, reminder_id, revision):
@@ -459,6 +513,40 @@ class ReminderWorker:
             if not policy or policy["revision"] != row["access_revision"]:
                 await self.finish(conn, row, "blocked", "owner_access_changed")
                 return {"status": "blocked"}
+            if row["event_id"]:
+                source = (
+                    (
+                        await conn.execute(
+                            text("""SELECT e.body,e.received_at,e.conversation_id,c.is_group,p.retention_days
+                        FROM agent_rt.cnb_event e JOIN agent_rt.cnb_conversation c
+                        ON (c.tenant_id,c.agent,c.id)=(e.tenant_id,e.agent,e.conversation_id)
+                        JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(e.tenant_id,e.agent,e.project_id)
+                        WHERE e.tenant_id=:tenant AND e.agent=:agent AND e.id=:id AND e.project_id=:project"""),
+                            {**self.scope, "id": row["event_id"], "project": row["project_id"]},
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+                # Read without locking the event: deleting it cascades the reminder row.
+                # A reverse event lock here would deadlock a concurrent source deletion.
+                if (
+                    not source
+                    or not source["body"]
+                    or not source["retention_days"]
+                    or source["received_at"] + timedelta(days=source["retention_days"])
+                    <= self.service.clock()
+                    or (
+                        not source["is_group"]
+                        and (
+                            source["conversation_id"] != policy["conversation_id"]
+                            or source["received_at"] + timedelta(days=policy["retention_days"])
+                            <= self.service.clock()
+                        )
+                    )
+                ):
+                    await self.finish(conn, row, "blocked", "source_expired_or_changed")
+                    return {"status": "blocked"}
             body = {
                 "delivery_id": "cnb-"
                 + hashlib.sha256(

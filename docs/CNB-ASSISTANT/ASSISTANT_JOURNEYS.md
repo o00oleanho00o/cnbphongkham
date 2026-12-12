@@ -21,8 +21,8 @@ Checkpoint 12/12/2026 00:00, branch `feat/cnb-assistant`, baseline `c8ca23bd`. �
 | Z03 | Người lạ giả tên chủ | Không private retrieval hoặc lệnh admin | API/strict boundary PASS |
 | Z04 | Owner group: “@trợ lý bạn là ai?” | Chỉ tên/vai trò công khai của trợ lý, không đưa hồ sơ chủ | Live AgentTest PASS |
 | Z05 | Owner DM: “Lên lịch ngày mai họp lúc 9h cho tôi” | Lưu ngày/giờ cụ thể; nói rõ nơi lưu và nhắc đã bật hay chưa | Task + ack PASS; scheduler là ưu tiên1 |
-| Z06 | Owner DM: “Nhắc tôi sau 10 phút uống nước” | Tạo reminder riêng, nêu giờ gửi cụ thể; restart không mất, dedupe một occurrence | API + timer/restart fake provider PASS; live riêng chưa UAT |
-| Z07 | Owner DM: “Nhắc tôi ngày mai 8h kiểm tra báo cáo” | Theo timezone đã chọn, đúng private destination và thời hạn quyền | Parser/API/grant/expiry và browser Tokyo PASS; live chưa UAT |
+| Z06 | Owner DM: “Nhắc tôi sau 10 phút uống nước” | Tạo reminder riêng, nêu giờ gửi cụ thể; restart không mất, dedupe một occurrence | API + timer/restart + owner-DM route fake provider PASS; live riêng chưa UAT |
+| Z07 | Owner DM: “Nhắc tôi ngày mai 8h kiểm tra báo cáo” | Theo timezone đã chọn, đúng private destination và thời hạn quyền | Parser/API/grant/expiry + explicit-DM journey + browser Tokyo PASS; live chưa UAT |
 | Z08 | Owner: “Nhắc tôi mai” | Hỏi giờ và nội dung; chưa tạo lịch ngầm | Date clarification hiện có; bổ sung reminder test |
 | Z09 | Owner: “Đừng nhắc tôi ngày mai 8h…” hoặc trích dẫn lệnh | Không tạo task/reminder từ ví dụ, phủ định hoặc quote | Owner-command guard PASS; reminder guard cần nối |
 | Z10 | Owner hủy nhắc trên Web | Hủy bền; worker kiểm tra trước send; không hứa thu hồi tin đã gửi | API + browser hủy persisted PASS |
@@ -117,3 +117,7 @@ Cases: H01dấu/mention/đuôilịch sự, H02greeting/help/identitytách nhau, 
 Từ phản hồi đầu có nguồn, chủ chọn Soạn câu hỏi tiếp cho người này, viết câu hỏi mới và duyệt nguyên văn trước gửi. Cùng UID/account/group/project, tối đa hai vòng và một child; không tự hỏi hoặc tạo nhánh. Hạn chờ child trong 48 giờ từ root và retention không vượt parent. Mỗi vòng dùng mã đối chiếu/case riêng, lưu nguồn riêng và kết quả vẫn là claim chưa kiểm chứng. Rút quyền, đổi phiên bản, xóa nguồn hoặc hết retention chặn hành vi phụ thuộc.
 
 Vòng sau mặc định Web; chọn nhận Zalo riêng cần quyền mới đủ hạn tại thời điểm tạo/duyệt/gửi, không tự dùng consent của vòng trước. Browser kiểm tra root → nguồn → soạn đúng người/nhóm → duyệt → phản hồi vòng hai → reload → không có vòng ba. Xem F01–F07 và TEST_REPORT cho bằng chứng, giới hạn live và các kiểm tra phủ định.
+
+## Nhắc hẹn từ owner DM — contract sử dụng
+
+Chủ nhắn riêng “nhắc mình sau 10 phút uống nước” hoặc “nhắc tôi ngày mai 8h kiểm tra báo cáo”. Trợ lý chỉ tạo một nhắc một lần khi câu hiện tại rõ, có thời điểm và nội dung; câu kể lại, phủ định, ví dụ, nhiều giờ hoặc lịch lặp phải hỏi lại và không tạo bản ghi. Web luôn giữ bản nhắc để xem trạng thái; Zalo riêng chỉ là đích tùy chọn khi UID chủ, grant, project và retention còn hiệu lực tới thời điểm gửi. Revoke, tắt server, xóa hoặc làm rỗng nguồn chặn gửi; không retry mù khi kết quả unknown.
