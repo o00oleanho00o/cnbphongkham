@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from .connector_auth import ConnectorAdmin
 from .digest_calendar import in_quiet, latest_slot, next_slots
+from .digest_origin import check_origin
 from .digests import Digests
 from .domain import CnbError
 from .project_briefs import ProjectBriefs
@@ -43,6 +44,16 @@ class DigestWorker:
 
     async def prune(self):
         async with self.plugin.db.engine.begin() as conn:
+            # Removing the source-bound schedule cascades runs and canonical report bodies.
+            await conn.execute(
+                text("""DELETE FROM agent_rt.cnb_digest_schedule s WHERE s.tenant_id=:tenant AND s.agent=:agent
+                AND s.origin_event_id IS NOT NULL AND (s.origin_retain_until<=:at OR EXISTS (
+                SELECT 1 FROM agent_rt.cnb_event e JOIN agent_rt.cnb_owner_dm a
+                ON (a.tenant_id,a.agent,a.conversation_id)=(e.tenant_id,e.agent,e.conversation_id)
+                WHERE (e.tenant_id,e.agent,e.id)=(s.tenant_id,s.agent,s.origin_event_id)
+                AND e.received_at+make_interval(days=>a.retention_days)<=:at))"""),
+                {**self.scope, "at": self.clock()},
+            )
             await conn.execute(
                 text("""UPDATE agent_rt.cnb_digest_run SET status='unknown',error_code='worker_interrupted',finished_at=:at,revision=revision+1
               WHERE tenant_id=:tenant AND agent=:agent AND status='sending'"""),
@@ -67,6 +78,7 @@ class DigestWorker:
             )
 
     async def authority(self, conn, actor, schedule, *, lock=False):
+        await check_origin(self.plugin, conn, actor, schedule, self.clock(), lock=lock)
         await ProjectBriefs(self.plugin).verify(actor, schedule["project_refs"], conn=conn, lock=lock)
         if schedule["route"] == "zalo":
             policy = await self.service.policy_on(conn, actor, schedule["identity_id"], lock=lock)
@@ -135,6 +147,7 @@ class DigestWorker:
                 if row["purpose"] == "scheduled":
                     await self.authority(conn, actor, schedule)
                 else:
+                    await check_origin(self.plugin, conn, actor, schedule, self.clock())
                     await ProjectBriefs(self.plugin).verify(actor, row["project_refs"], conn=conn)
             except CnbError:
                 await self.finish(conn, rid, "blocked", "scope_or_access_changed")

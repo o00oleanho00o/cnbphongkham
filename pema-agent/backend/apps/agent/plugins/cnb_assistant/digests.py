@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 
 from .digest_calendar import calendar, clock_value, in_quiet, next_slots
+from .digest_origin import check_origin, check_run_origin
 from .domain import CnbError
 from .owner_access import OwnerAccess
 from .project_briefs import ProjectBriefs
@@ -49,7 +50,7 @@ class Digests:
         )
         return policy if policy and policy["expires_at"] > self.clock() else None
 
-    async def projects_on(self, conn, actor, ids):
+    async def projects_on(self, conn, actor, ids, *, lock=False):
         await self.owner_on(conn, actor)
         if (
             not 1 <= len(ids) <= 4
@@ -61,14 +62,15 @@ class Digests:
             conn,
             """SELECT id,title,timezone,revision,retention_days FROM agent_rt.cnb_project
           WHERE tenant_id=:tenant AND agent=:agent AND id=ANY(CAST(:ids AS text[])) AND status='active'
-          AND retention_days IS NOT NULL ORDER BY id""",
+          AND retention_days IS NOT NULL ORDER BY id"""
+            + (" FOR SHARE" if lock else ""),
             {"ids": ids},
         )
         if len(projects) != len(ids):
             raise CnbError(409, "Dự án cần còn hoạt động và có thời hạn lưu trước khi dùng trong lịch.")
         return projects
 
-    async def config_on(self, conn, actor, values):
+    async def config_on(self, conn, actor, values, *, lock=False):
         if not self.enabled():
             raise CnbError(409, "Báo cáo định kỳ đang tắt trên server.")
         calendar(values)
@@ -84,7 +86,7 @@ class Digests:
             raise CnbError(422, "Chọn đúng loại và kỳ báo cáo; bản hiện tại không dùng kỳ trước.")
         if values["route"] not in ("web", "zalo") or (values["route"] == "web" and values.get("identity_id")):
             raise CnbError(422, "Chọn chỉ lưu Web hoặc chat riêng đúng UID chủ đã cấp quyền.")
-        projects = await self.projects_on(conn, actor, values["project_ids"])
+        projects = await self.projects_on(conn, actor, values["project_ids"], lock=lock)
         slots = next_slots(values, self.clock())
         policy = None
         if values["route"] == "zalo":
@@ -93,7 +95,7 @@ class Digests:
                     422,
                     "Giờ nhận Zalo nằm trong khung yên lặng. Đổi giờ hoặc tắt khung yên lặng cho lịch này.",
                 )
-            policy = await self.policy_on(conn, actor, values.get("identity_id"))
+            policy = await self.policy_on(conn, actor, values.get("identity_id"), lock=lock)
             if not policy or policy["expires_at"] < slots[0] + timedelta(minutes=15):
                 raise CnbError(
                     409,
@@ -151,77 +153,118 @@ class Digests:
             raise CnbError(404, "Không tìm thấy lịch riêng của bạn.")
         return rows[0]
 
-    async def save(self, actor, values, sid=None):
+    async def save(self, actor, values, sid=None, *, review_digest=None):
+        async with self.plugin.db.engine.begin() as conn:
+            return await self.save_on(conn, actor, values, sid, review_digest=review_digest)
+
+    async def save_on(self, conn, actor, values, sid=None, *, origin=None, review_digest=None):
+        if origin and (sid or values.get("enabled")):
+            raise CnbError(422, "Lệnh chat riêng chỉ được tạo lịch tắt mới.")
         digest = hashlib.sha256(
             json.dumps(
-                {k: v for k, v in values.items() if k not in ("request_key", "revision")}, sort_keys=True
+                {
+                    **{k: v for k, v in values.items() if k not in ("request_key", "revision")},
+                    **(
+                        {
+                            "origin_event_id": origin["origin_event_id"],
+                            "origin_access_revision": origin["origin_access_revision"],
+                        }
+                        if origin
+                        else {}
+                    ),
+                },
+                sort_keys=True,
             ).encode()
         ).hexdigest()
-        async with self.plugin.db.engine.begin() as conn:
-            await self.owner_on(conn, actor)
-            await conn.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-                {"key": f"{self.plugin.tenant}:{self.plugin.agent}:digest-owner:{actor.subject}"},
-            )
-            if sid is None:
-                old = await self.rows(
-                    conn,
-                    "SELECT id,request_digest FROM agent_rt.cnb_digest_schedule WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner AND request_key=:key",
-                    {"owner": actor.subject, "key": values["request_key"]},
-                )
-                if old:
-                    if old[0]["request_digest"] != digest:
-                        raise CnbError(409, "Mã yêu cầu đã dùng cho lịch khác. Tải lại trước khi lưu.")
-                    return {"id": old[0]["id"], "duplicate": True}
-            current = await self.row_on(conn, actor, sid, lock=True) if sid else None
-            if current and current["revision"] != values["revision"]:
-                raise CnbError(409, "Lịch đã được sửa. Tải lại để tránh ghi đè.")
-            config = await self.config_on(conn, actor, values)
-            counts = await self.rows(
+        await self.owner_on(conn, actor)
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+            {"key": f"{self.plugin.tenant}:{self.plugin.agent}:digest-owner:{actor.subject}"},
+        )
+        if sid is None:
+            old = await self.rows(
                 conn,
-                "SELECT count(*) total,count(*) FILTER(WHERE enabled AND id<>:id) active FROM agent_rt.cnb_digest_schedule WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner",
-                {"owner": actor.subject, "id": sid or ""},
+                "SELECT * FROM agent_rt.cnb_digest_schedule WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner AND request_key=:key",
+                {"owner": actor.subject, "key": values["request_key"]},
             )
-            if (not sid and counts[0]["total"] >= 20) or (values["enabled"] and counts[0]["active"] >= 3):
-                raise CnbError(409, "Tối đa20lịch đã lưu và3lịch đang bật. Sửa hoặc tắt lịch cũ để tiếp tục.")
-            if values["enabled"]:
-                await self.require_health(conn)
-            sid = sid or uuid.uuid4().hex
-            params = {
-                **self.scope,
-                **config,
-                "id": sid,
-                "owner": actor.subject,
-                "refs": json.dumps(config["project_refs"]),
-                "next": config["next_runs"][0],
-                "at": self.clock(),
-                "key": values.get("request_key"),
-                "digest": digest,
-            }
-            if current:
-                await conn.execute(
-                    text("""UPDATE agent_rt.cnb_digest_schedule SET title=:title,project_refs=CAST(:refs AS jsonb),
-                  timezone=:timezone,cadence=:cadence,weekday=:weekday,local_time=:local_time,report_kind=:report_kind,previous=:previous,
-                  route=:route,identity_id=:identity_id,access_revision=:access_revision,quiet_enabled=:quiet_enabled,quiet_start=:quiet_start,
-                  quiet_end=:quiet_end,enabled=:enabled,next_run_at=:next,revision=revision+1,updated_at=:at,error_code=NULL
-                  WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
-                    params,
+            if old:
+                if old[0]["request_digest"] != digest:
+                    raise CnbError(409, "Mã yêu cầu đã dùng cho lịch khác. Tải lại trước khi lưu.")
+                if old[0].get("origin_event_id"):
+                    await check_origin(self.plugin, conn, actor, old[0], self.clock())
+                return {"id": old[0]["id"], "duplicate": True}
+        current = await self.row_on(conn, actor, sid) if sid else None
+        # Source and access locks precede schedule locks: source deletion cascades schedules.
+        bound = current or origin or {}
+        origin_policy = await check_origin(self.plugin, conn, actor, bound, self.clock(), lock=True)
+        current = await self.row_on(conn, actor, sid, lock=True) if sid else None
+        if current and current["revision"] != values["revision"]:
+            raise CnbError(409, "Lịch đã được sửa. Tải lại để tránh ghi đè.")
+        config = await self.config_on(conn, actor, values, lock=True)
+        if (
+            origin_policy
+            and config["next_runs"][0] + timedelta(minutes=15 if values["route"] == "zalo" else 0)
+            > origin_policy["retain_until"]
+        ):
+            raise CnbError(
+                409,
+                "Thời hạn lưu tin gốc không đủ cho lần chạy kế tiếp. Tạo lịch mới trên Web với hạn phù hợp.",
+            )
+        if current and origin_policy and values["enabled"]:
+            if review_digest != self.review_hash(current, config, origin_policy):
+                raise CnbError(
+                    409,
+                    "Xem trước lịch từ chat riêng trước khi bật. Nội dung, quyền hoặc lần chạy có thể đã đổi.",
                 )
-                await conn.execute(
-                    text("""UPDATE agent_rt.cnb_digest_run SET status='canceled',finished_at=:at,error_code='schedule_changed',revision=revision+1
-                  WHERE tenant_id=:tenant AND agent=:agent AND schedule_id=:id AND status IN ('queued','generating','ready')"""),
-                    params,
-                )
-            else:
-                await conn.execute(
-                    text("""INSERT INTO agent_rt.cnb_digest_schedule
-                  (tenant_id,agent,id,owner_subject,title,project_refs,timezone,cadence,weekday,local_time,report_kind,previous,route,
-                  identity_id,access_revision,quiet_enabled,quiet_start,quiet_end,enabled,next_run_at,request_key,request_digest)
-                  VALUES(:tenant,:agent,:id,:owner,:title,CAST(:refs AS jsonb),:timezone,:cadence,:weekday,:local_time,:report_kind,:previous,:route,
-                  :identity_id,:access_revision,:quiet_enabled,:quiet_start,:quiet_end,:enabled,:next,:key,:digest)"""),
-                    params,
-                )
-            await self.plugin._audit(conn, actor, "digest.schedule.saved", "digest_schedule", sid)
+        counts = await self.rows(
+            conn,
+            "SELECT count(*) total,count(*) FILTER(WHERE enabled AND id<>:id) active FROM agent_rt.cnb_digest_schedule WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner",
+            {"owner": actor.subject, "id": sid or ""},
+        )
+        if (not sid and counts[0]["total"] >= 20) or (values["enabled"] and counts[0]["active"] >= 3):
+            raise CnbError(409, "Tối đa20lịch đã lưu và3lịch đang bật. Sửa hoặc tắt lịch cũ để tiếp tục.")
+        if values["enabled"]:
+            await self.require_health(conn)
+        sid = sid or uuid.uuid4().hex
+        params = {
+            **self.scope,
+            **config,
+            "id": sid,
+            "owner": actor.subject,
+            "refs": json.dumps(config["project_refs"]),
+            "next": config["next_runs"][0],
+            "at": self.clock(),
+            "key": values.get("request_key"),
+            "digest": digest,
+            "origin": bound.get("origin_event_id"),
+            "origin_revision": bound.get("origin_access_revision"),
+            "origin_hash": bound.get("origin_content_hash"),
+            "origin_retain": origin_policy["retain_until"] if origin_policy else None,
+        }
+        if current:
+            await conn.execute(
+                text("""UPDATE agent_rt.cnb_digest_schedule SET title=:title,project_refs=CAST(:refs AS jsonb),
+              timezone=:timezone,cadence=:cadence,weekday=:weekday,local_time=:local_time,report_kind=:report_kind,previous=:previous,
+              route=:route,identity_id=:identity_id,access_revision=:access_revision,quiet_enabled=:quiet_enabled,quiet_start=:quiet_start,
+              quiet_end=:quiet_end,enabled=:enabled,next_run_at=:next,revision=revision+1,updated_at=:at,error_code=NULL,origin_retain_until=:origin_retain
+              WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                params,
+            )
+            await conn.execute(
+                text("""UPDATE agent_rt.cnb_digest_run SET status='canceled',finished_at=:at,error_code='schedule_changed',revision=revision+1
+              WHERE tenant_id=:tenant AND agent=:agent AND schedule_id=:id AND status IN ('queued','generating','ready')"""),
+                params,
+            )
+        else:
+            await conn.execute(
+                text("""INSERT INTO agent_rt.cnb_digest_schedule
+              (tenant_id,agent,id,owner_subject,title,project_refs,timezone,cadence,weekday,local_time,report_kind,previous,route,
+              identity_id,access_revision,quiet_enabled,quiet_start,quiet_end,enabled,next_run_at,request_key,request_digest,origin_event_id,origin_access_revision,origin_retain_until,origin_content_hash)
+              VALUES(:tenant,:agent,:id,:owner,:title,CAST(:refs AS jsonb),:timezone,:cadence,:weekday,:local_time,:report_kind,:previous,:route,
+              :identity_id,:access_revision,:quiet_enabled,:quiet_start,:quiet_end,:enabled,:next,:key,:digest,:origin,:origin_revision,:origin_retain,:origin_hash)"""),
+                params,
+            )
+        await self.plugin._audit(conn, actor, "digest.schedule.saved", "digest_schedule", sid)
         return {"id": sid, "revision": current["revision"] + 1 if current else 1, "duplicate": False}
 
     def values(self, row):
@@ -243,13 +286,80 @@ class Digests:
         )
         return {**{k: row[k] for k in keys}, "project_ids": [r["project_id"] for r in row["project_refs"]]}
 
-    async def toggle(self, actor, sid, revision, enabled):
+    def review_hash(self, row, config, origin_policy):
+        fields = (
+            "title",
+            "timezone",
+            "cadence",
+            "weekday",
+            "local_time",
+            "report_kind",
+            "previous",
+            "route",
+            "identity_id",
+            "quiet_enabled",
+            "quiet_start",
+            "quiet_end",
+            "project_refs",
+            "destination",
+            "next_runs",
+        )
+        payload = {
+            "id": row["id"],
+            "revision": row["revision"],
+            "config": {k: config[k] for k in fields},
+            "origin_until": origin_policy["retain_until"] if origin_policy else None,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+    async def review(self, actor, sid, revision):
+        async with self.plugin.db.engine.connect() as conn:
+            row = await self.row_on(conn, actor, sid)
+            if row["revision"] != revision:
+                raise CnbError(409, "Lịch đã đổi. Tải lại trước khi xem trước và bật.")
+            origin_policy = await check_origin(self.plugin, conn, actor, row, self.clock())
+            config = await self.config_on(conn, actor, self.values(row))
+            if (
+                origin_policy
+                and config["next_runs"][0] + timedelta(minutes=15 if row["route"] == "zalo" else 0)
+                > origin_policy["retain_until"]
+            ):
+                raise CnbError(409, "Tin gốc sẽ hết hạn trước lần chạy kế tiếp. Tạo lịch mới trên Web.")
+        return {
+            "id": sid,
+            "revision": revision,
+            "review_digest": self.review_hash(row, config, origin_policy),
+            "title": row["title"],
+            "cadence": row["cadence"],
+            "weekday": row["weekday"],
+            "local_time": row["local_time"],
+            "quiet_enabled": row["quiet_enabled"],
+            "quiet_start": row["quiet_start"],
+            "quiet_end": row["quiet_end"],
+            **{
+                k: config[k]
+                for k in (
+                    "projects",
+                    "next_runs",
+                    "destination",
+                    "timezone",
+                    "report_kind",
+                    "previous",
+                    "route",
+                )
+            },
+            "origin_retain_until": origin_policy["retain_until"] if origin_policy else None,
+        }
+
+    async def toggle(self, actor, sid, revision, enabled, *, review_digest=None):
         async with self.plugin.db.engine.connect() as conn:
             row = await self.row_on(conn, actor, sid)
         if row["revision"] != revision:
             raise CnbError(409, "Lịch đã đổi. Tải lại trước khi bật/tắt.")
         if enabled:
-            return await self.save(actor, {**self.values(row), "enabled": True}, sid)
+            return await self.save(
+                actor, {**self.values(row), "enabled": True}, sid, review_digest=review_digest
+            )
         async with self.plugin.db.engine.begin() as conn:
             row = await self.row_on(conn, actor, sid, lock=True)
             if row["revision"] != revision:
@@ -283,8 +393,37 @@ class Digests:
                 conn,
                 "SELECT last_tick_at,last_error_code FROM agent_rt.cnb_digest_runtime WHERE tenant_id=:tenant AND agent=:agent",
             )
+            visible = []
+            for row in schedules:
+                try:
+                    origin_policy = await check_origin(self.plugin, conn, actor, row, self.clock())
+                    visible.append(
+                        {
+                            **{
+                                k: v
+                                for k, v in row.items()
+                                if k
+                                not in ("origin_event_id", "origin_content_hash", "origin_access_revision")
+                            },
+                            "from_owner_dm": bool(origin_policy),
+                            "origin_status": "valid" if origin_policy else "independent",
+                            "origin_retain_until": origin_policy["retain_until"] if origin_policy else None,
+                        }
+                    )
+                except CnbError:
+                    visible.append(
+                        {
+                            "id": row["id"],
+                            "revision": row["revision"],
+                            "enabled": row["enabled"],
+                            "title": "Lịch từ chat riêng đã bị chặn",
+                            "from_owner_dm": True,
+                            "origin_status": "blocked",
+                            "error_code": "origin_changed",
+                        }
+                    )
         return {
-            "items": schedules,
+            "items": visible,
             "configured": self.enabled(),
             "runtime": runtime[0] if runtime else None,
             "owner_dm_configured": bool(
@@ -317,9 +456,35 @@ class Digests:
               ORDER BY d.created_at DESC,d.id LIMIT 31 OFFSET :offset""",
                 {"owner": actor.subject, "offset": max(0, page) * 30},
             )
-        return {"items": rows[:30], "has_more": len(rows) > 30, "page": max(0, page)}
+            visible = []
+            for row in rows[:30]:
+                try:
+                    await check_run_origin(self.plugin, conn, actor, row["id"], self.clock())
+                    visible.append({**row, "origin_status": "valid"})
+                except CnbError:
+                    visible.append(
+                        {
+                            k: row[k]
+                            for k in (
+                                "id",
+                                "schedule_id",
+                                "purpose",
+                                "status",
+                                "scheduled_at",
+                                "skipped_through",
+                            )
+                        }
+                        | {
+                            "title": "Bản từ chat riêng đã bị chặn",
+                            "origin_status": "blocked",
+                            "route": "restricted",
+                            "error_code": "origin_changed",
+                        }
+                    )
+        return {"items": visible, "has_more": len(rows) > 30, "page": max(0, page)}
 
     async def verify_run(self, conn, actor, row, *, lock=False):
+        await check_run_origin(self.plugin, conn, actor, row["id"], self.clock(), lock=lock)
         if row["retain_until"] <= self.clock() or not row["project_refs"]:
             raise CnbError(410, "Bản theo lịch đã hết thời hạn lưu.")
         await ProjectBriefs(self.plugin).verify(actor, row["project_refs"], conn=conn, lock=lock)
@@ -380,6 +545,7 @@ class Digests:
             if not self.enabled():
                 raise CnbError(409, "Bộ lịch đang tắt trên server.")
             await self.require_health(conn)
+            await check_origin(self.plugin, conn, actor, schedule, self.clock())
             await ProjectBriefs(self.plugin).verify(actor, schedule["project_refs"], conn=conn)
             old = await self.rows(
                 conn,
@@ -415,6 +581,12 @@ class Digests:
             )
             if policy:
                 retention = min(retention, policy["retention_days"])
+        origin_policy = await check_origin(
+            self.plugin, conn, self.plugin.owner(schedule["owner_subject"]), schedule, self.clock()
+        )
+        retain = self.clock() + timedelta(days=retention)
+        if origin_policy:
+            retain = min(retain, origin_policy["retain_until"])
         rid = uuid.uuid4().hex
         made = await self.rows(
             conn,
@@ -437,7 +609,7 @@ class Digests:
                 "access": schedule["access_revision"] if route == "zalo" else None,
                 "status": status,
                 "at": self.clock(),
-                "retain": self.clock() + timedelta(days=retention),
+                "retain": retain,
                 "finished": self.clock() if status == "missed" else None,
             },
         )

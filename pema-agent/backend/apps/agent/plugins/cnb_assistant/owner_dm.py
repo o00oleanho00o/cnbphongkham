@@ -11,6 +11,8 @@ from sqlalchemy import text
 
 from .chat import OwnerChat
 from .connector_auth import ConnectorAdmin
+from .digest_intents import digest_request, parse_digest
+from .digests import Digests
 from .domain import ActorContext, CnbError
 from .owner_access import OwnerAccess
 from .owner_commands import ANNOUNCE, COMMAND, NAMED_ANNOUNCE, OwnerCommands
@@ -91,14 +93,28 @@ class OwnerDM:
         project_refs = []
         report_refs = []
         question_command = question_request(row["body"])
-        command = not question_command and bool(COMMAND.search(row["body"]))
-        announce = not question_command and bool(
-            ANNOUNCE.search(row["body"])
-            or NAMED_ANNOUNCE.search(row["body"])
-            or publication_request(row["body"])
+        digest_command = not question_command and digest_request(row["body"])
+        command = not question_command and not digest_command and bool(COMMAND.search(row["body"]))
+        announce = (
+            not question_command
+            and not digest_command
+            and bool(
+                ANNOUNCE.search(row["body"])
+                or NAMED_ANNOUNCE.search(row["body"])
+                or publication_request(row["body"])
+            )
         )
         publication_draft_id = None
-        if question_command:
+        digest_schedule_id = None
+        digest_proposal = None
+        if digest_command:
+            digest_proposal = parse_digest(
+                row["body"], await self.plugin.projects(actor), timezone=row["timezone"]
+            )
+            answer = digest_proposal.get("clarify") or (
+                "Mình đã nhận yêu cầu lịch báo cáo. Mình sẽ lưu ở trạng thái tắt để bạn xem trước trên Web → Lịch báo cáo."
+            )
+        elif question_command:
             answer = "Mình chỉ soạn nháp câu hỏi để bạn duyệt trên Web → Hỏi & theo dõi; chưa gửi câu hỏi."
         elif announce:
             answer = "Để thông báo ngay trong nhóm, bạn mở đúng nhóm rồi @ mình và ghi “nhắc mọi người …”. Mình chưa gửi sang nhóm nào từ chat riêng này."
@@ -109,7 +125,7 @@ class OwnerDM:
                 """SELECT e.body question,r.prepared_text answer,r.citations,r.project_refs,r.report_refs FROM agent_rt.cnb_owner_dm_reply r
               JOIN agent_rt.cnb_event e ON (e.tenant_id,e.agent,e.id)=(r.tenant_id,r.agent,r.event_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND e.conversation_id=:id
-              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked AND r.publication_draft_id IS NULL
+              AND r.status='provider_sent' AND r.access_revision=:revision AND r.prepared_text IS NOT NULL AND r.scope_checked AND r.publication_draft_id IS NULL AND r.digest_schedule_id IS NULL
               ORDER BY r.created_at DESC,r.event_id DESC LIMIT 8""",
                 {"id": row["conversation_id"], "revision": policy["revision"]},
             )
@@ -181,6 +197,38 @@ class OwnerDM:
                     publication_draft_id = draft.get("id")
                 except CnbError as err:
                     answer = str(err) + " Mình chưa tạo hoặc gửi câu hỏi. Kiểm tra Hỏi & theo dõi trên Web."
+            elif digest_command and digest_proposal and digest_proposal.get("proposal"):
+                proposal = digest_proposal["proposal"]
+                try:
+                    async with conn.begin_nested():
+                        made = await Digests(self.plugin).save_on(
+                            conn,
+                            actor,
+                            {
+                                "title": "Lịch từ chat riêng · " + row["body"][:90].strip(),
+                                **proposal,
+                                "route": "zalo",
+                                "identity_id": current["identity_id"],
+                                "quiet_enabled": True,
+                                "quiet_start": "22:00",
+                                "quiet_end": "07:00",
+                                "request_key": "dm-digest-" + row["event_id"],
+                            },
+                            origin={
+                                "origin_event_id": row["event_id"],
+                                "origin_access_revision": current["revision"],
+                                "origin_retain_until": row["received_at"]
+                                + timedelta(days=current["retention_days"]),
+                                "origin_content_hash": hashlib.sha256(row["body"].encode()).hexdigest(),
+                            },
+                        )
+                    digest_schedule_id = made.get("id")
+                    answer = (
+                        "Đã lưu lịch báo cáo ở trạng thái tắt, nhận qua chính chat Zalo này và lưu Web; chưa bắt đầu gửi. "
+                        "Mở Web → Lịch báo cáo, chọn Xem trước & bật để kiểm tra ba lần chạy kế tiếp, dự án, kỳ và thời hạn của tin gốc rồi bật lịch."
+                    )
+                except CnbError as err:
+                    answer = str(err) + " Mình chưa tạo lịch. Mở Web → Lịch báo cáo để kiểm tra và tạo lại."
             elif announce and publication_request(row["body"]) and Publications(self.plugin).enabled():
                 draft = await Publications(self.plugin).draft_from_dm_on(conn, actor, row, current)
                 answer = draft.get("clarify") or draft["text"]
@@ -199,7 +247,7 @@ class OwnerDM:
                         "\nViệc được lưu ở Cá nhân · chủ workspace; bạn chọn dự án khác trên Web nếu cần."
                     )
             await conn.execute(
-                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),publication_draft_id=:publication,scope_checked=true
+                text("""UPDATE agent_rt.cnb_owner_dm_reply SET prepared_text=:answer,citations=CAST(:citations AS jsonb),project_refs=CAST(:refs AS jsonb),report_refs=CAST(:reports AS jsonb),publication_draft_id=:publication,digest_schedule_id=:digest_schedule,scope_checked=true
               WHERE tenant_id=:tenant AND agent=:agent AND event_id=:event AND status='pending' AND prepared_text IS NULL"""),
                 {
                     **self.scope,
@@ -209,6 +257,7 @@ class OwnerDM:
                     "refs": json.dumps(project_refs),
                     "reports": json.dumps(report_refs, ensure_ascii=False),
                     "publication": publication_draft_id,
+                    "digest_schedule": digest_schedule_id,
                 },
             )
         return {"status": "prepared", "event_id": row["event_id"]}

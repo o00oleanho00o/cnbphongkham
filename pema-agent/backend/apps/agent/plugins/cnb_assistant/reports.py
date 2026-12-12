@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
+from .digest_origin import check_run_origin
 from .domain import CnbError
 from .owner_access import OwnerAccess
 from .project_briefs import ProjectBriefs
@@ -116,6 +117,8 @@ class ReportService:
             )
         async with self.plugin.db.engine.begin() as conn:
             await ProjectBriefs(self.plugin).owner_on(actor, conn)
+            if digest_run_id:
+                await check_run_origin(self.plugin, conn, actor, digest_run_id, now)
             if origin_event_id:
                 origins = await rows_on(
                     conn,
@@ -361,14 +364,22 @@ class ReportService:
               ORDER BY generated_at DESC,id LIMIT 51 OFFSET :offset""",
                 {**self.scope, "project": project_id, "offset": max(0, page) * 50, "at": self.clock()},
             )
-        return {"reports": rows[:50], "has_more": len(rows) > 50, "page": max(0, page)}
+            visible = []
+            for row in rows[:50]:
+                try:
+                    if row["digest_run_id"]:
+                        await check_run_origin(self.plugin, conn, actor, row["digest_run_id"], self.clock())
+                    visible.append(row)
+                except CnbError:
+                    continue
+        return {"reports": visible, "has_more": len(rows) > 50, "page": max(0, page)}
 
     async def read(self, actor, project_id, report_id, revision=None):
         async with self.plugin.db.engine.connect() as conn:
             await ProjectBriefs(self.plugin).owner_on(actor, conn)
             rows = await rows_on(
                 conn,
-                """SELECT r.id,r.period,r.body,r.artifact,r.status,r.revision,r.generated_at FROM agent_rt.cnb_report r
+                """SELECT r.id,r.period,r.body,r.artifact,r.status,r.revision,r.generated_at,r.digest_run_id FROM agent_rt.cnb_report r
               JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(r.tenant_id,r.agent,r.project_id)
               WHERE r.tenant_id=:tenant AND r.agent=:agent AND r.project_id=:project AND r.id=:id AND r.status='private' AND p.status='active'
               AND (r.retain_until IS NULL OR r.retain_until>:at)""",
@@ -379,6 +390,8 @@ class ReportService:
                 404, "Báo cáo không còn hợp lệ hoặc ngoài phạm vi này. Tạo lại từ dữ liệu hiện tại."
             )
         async with self.plugin.db.engine.connect() as conn:
+            if rows[0]["digest_run_id"]:
+                await check_run_origin(self.plugin, conn, actor, rows[0]["digest_run_id"], self.clock())
             await self._verify_digest_sources(conn, rows[0]["artifact"])
         if revision is not None and rows[0]["revision"] != revision:
             raise CnbError(409, "Báo cáo đã có phiên bản khác. Mở danh sách Báo cáo để đọc bản mới.")
@@ -404,6 +417,14 @@ class ReportService:
             raise CnbError(409, "Quá nhiều báo cáo trong một cuộc trao đổi. Hãy thu hẹp yêu cầu.")
         if not expected:
             return
+        # Lock original DM/access before report/project rows to avoid source-delete inversion.
+        origins = await rows_on(
+            conn,
+            "SELECT DISTINCT digest_run_id FROM agent_rt.cnb_report WHERE tenant_id=:tenant AND agent=:agent AND id=ANY(CAST(:ids AS text[])) AND digest_run_id IS NOT NULL",
+            {**self.scope, "ids": [key[1] for key in expected]},
+        )
+        for origin in origins:
+            await check_run_origin(self.plugin, conn, actor, origin["digest_run_id"], self.clock(), lock=lock)
         rows = await rows_on(
             conn,
             """SELECT r.project_id,r.id,r.revision,r.artifact FROM agent_rt.cnb_report r JOIN agent_rt.cnb_project p

@@ -325,6 +325,7 @@ class DigestUpdate(DigestConfig):
 class DigestToggle(Body):
     revision: int = Field(ge=1)
     enabled: bool
+    review_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class DigestPreviewRun(Body):
@@ -355,7 +356,15 @@ def routes(plugin: CnbPlugin) -> APIRouter:
 
     @router.patch("/digests/{schedule_id}/enabled")
     async def digest_toggle(schedule_id: str, body: DigestToggle, request: Request):
-        return await guarded(digests.toggle(actor(request), schedule_id, body.revision, body.enabled))
+        return await guarded(
+            digests.toggle(
+                actor(request), schedule_id, body.revision, body.enabled, review_digest=body.review_digest
+            )
+        )
+
+    @router.post("/digests/{schedule_id}/review")
+    async def digest_review(schedule_id: str, body: PublicationVersion, request: Request):
+        return await guarded(digests.review(actor(request), schedule_id, body.revision))
 
     @router.post("/digests/{schedule_id}/preview-run", status_code=201)
     async def digest_preview_run(schedule_id: str, body: DigestPreviewRun, request: Request):
