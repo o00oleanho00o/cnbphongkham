@@ -2,9 +2,9 @@
 
 ## Điểm khôi phục hiện tại — 12/12/2026
 
-Nhánh `feat/cnb-assistant`, base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`. Main LAN `http://192.168.100.188:8091` chạy schema **0021**, feature **5906b299** đã push và triển khai: Cần duyệt đọc nội dung/bằng chứng canonical, lọc và xử lý có lý do. Owner Web đã có; không chạy setup hoặc tạo tài khoản mặc định lại. Zalo đang giữ phiên. Không chạy lại migration cũ, không restart connector hoặc chạm Clinic.
+Nhánh `feat/cnb-assistant`, base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`. Main LAN `http://192.168.100.188:8091` chạy schema **0021**, feature **f7087ee1** đã push và triển khai: Hôm nay có số liệu/phân trang đúng scope, projectchooser, mở đúng task và retry. Owner Web đã có; không chạy setup hoặc tạo tài khoản mặc định lại. Zalo đang giữ phiên. Không chạy lại migration cũ, không restart connector hoặc chạm Clinic.
 
-Full cuối **318/318 PASS379.688s**, focused Inbox **8/8 PASS6.282s**; RuffF/I/format và TypeScript/Vite/Docker đạt. Image main **a75241f7c5bff81f5b2f39dc9a7b7ed731dd4aca85d4c39e32bb7d815f745889**. Chỉ recreate assistant, không migration mới, giữ volume/secrets và connector. Main3serviceshealthy, schema21, heartbeat reminder2giây/digest1giây,0activeDMgrant/0enabledschedule/0publicationqueue. Xem checkpoint cuối tài liệu này để tránh dùng trạng thái lịch sử.
+Full cuối **321/321 PASS376.741s**, focused MyDay **3/3 PASS3.765s**; RuffF/I/format và TypeScript/Vite/Docker đạt. Image main **0b64d81a87122dc2b0b2ec2dd439c8cdc2d7cf69b2dfc6d8ecb8402395e00802**. Chỉ recreate assistant, không migration mới, giữ volume/secrets và connector. Main3serviceshealthy, schema21, heartbeat reminder1giây/digest6giây,0activeDMgrant/0enabledschedule/0publicationqueue. Xem checkpoint cuối tài liệu này để tránh dùng trạng thái lịch sử.
 
 Đã kiểm riêng code đang chạy nhận mention + “bạn là ai”. Sau rollout mới, live test AgentTest lúc14:28 ngày12/12 đã chọn mention từ danh sách, nhận câu giới thiệu đúng trên Zalo và metadata provider_sent sau2,8giây. Tin22:25 ngày11/12 thuộc bản trước sửa. Không thay quyền hoặc gửi nhóm khác; không lưu UID/transcript thật vào repo.
 
@@ -641,7 +641,7 @@ Full318/318PASS379.688s, focusedInbox8/8PASS6.282s và browser5viewport ở chec
 
 Đang sửa UI Hôm nay/chooser dự án và dashboard/day API: số liệu theo đúng dự án active, tính cả việc tạm hoãn chưa hoàn tất, phân trang50, chặn response cũ, lỗi có retry; dòng việc sẽ mở đúngtask thay vì chỉ dự án. Kiểm canonical owner trước đọc dashboard/day. Không schema mới, worker, live send hoặc đổi quyền. Lệnhnpm host không khả dụng; dùng bundledNode hoặc Docker build được hỗ trợ. Full đầu đang chạy tree trung gian, không tính là bằng chứng cuối sau bổ sung paging/auth/drilldown. Main giữ5906b299/schema0021/imagea75241f7. Lease day-audit-2036; cần full cuối, build, fixture/browser5viewports, teardown/commit/push/assistant-only rollout.
 
-## Hôm nay: kiểm chứng hoàn tất trước rollout — 12/12/2026 15:40
+## Hôm nay: kiểm chứng hoàn tất trước rollout — 12/12/2026
 
 Dashboard/day dùng đúng scope dự án active và canonical owner, tính việc chưa hoàn tất gồm deferred; invalidproject404 và invalidpage422. Day phân trang50, ưu tiên reported_done, hiển thị hạn kèm múi giờ; exacttaskfilter giữ project/tenant/agent và cho dòng051 mở đúng1task. UI có projectchooser trực tiếp, giữ lựa chọn kể cả Tất cả, hủy response cũ bằng version/remount, loading/error/retry và không hiển thị số cũ khi tải lỗi. Workspace tải lỗi không biến thành trạng thái chưa có dự án. Không schema/worker/outbound/quyền mới.
 
@@ -652,3 +652,9 @@ Fixture/backend/PostgreSQL thật, không connector/Model: MD01–MD08 trong E2E
 Auto-review chặn lệnh xóa generateddist với lý do blocked by policy; không tiếp tục xóa bằng công cụ khác, giữ dist/pnpm-lock ngoài commit cùng2thư mục operator. Một patch thử đổi tên ref không apply vì context mismatch, không thay source và không đưa vào bằng chứng. Next: teardown fixture đúng project→gitdiff/review→commit/push→recreate riêng mainassistant→health/heartbeat và đối chiếu SHA/image. Sau slice: nghiên cứu công khai opt-in và audit các màn còn lại; backup/restore/retention tổng thể + live private UAT vẫn mở. Không gọi toàn sản phẩm complete.
 
 Fixture cnb-day-ui-check đã teardown đủ2containers/2volumes/network; dockerps/volumels theo đúngproject trảrỗng. Tab37đóng/viewportreset. Đơn vị sẵn sàng commit/push và rollout riêngassistant.
+
+## Đã triển khai Hôm nay và điều hướng đúng phạm vi — 12/12/2026
+
+Feature **f7087ee15703bf3b3f00e2a5e8fa39efb5f3bd63** đã push, remote feat/cnb-assistant khớp. Chỉ recreate mainassistant với image **sha256:0b64d81a87122dc2b0b2ec2dd439c8cdc2d7cf69b2dfc6d8ecb8402395e00802**; không migration mới, schema0021 giữ nguyên. LANhealth200/statusok; cả3servicehealthy; bundle đang phục vụ có Công việc chưa hoàn tất, Thử tải lại Hôm nay và Xem tất cả công việc. Connector giữ started_at2026-12-11T16:52:53.609265808Z, không restart/mất phiên. Runtime reminder1giây/digest6giây, last_error_code=null;0activeDMgrant/0enabled_digest_schedule/0publicationqueue. Không tự bật quyền, lịch, case hoặc gửi thêm Zalo trong đơn vị này.
+
+Full321/321PASS376.741s và3focused/MD01–MD08 là bằng chứng đã ghi trước rollout; health/bundle smoke không phải rerunfull. Fixture đã dọn đủ2containers/2volumes/network; tab37 đóng/viewportreset, không còn test/build process. Hai thư mục operator và generateddist/pnpm-lock vẫn untracked, khôngstage; auto-review chặn xóa nên giữ ngoàiGit. Không mergebase/forcepush. Nextatomic: research công khai có opt-in theo yêu cầu trợ lý và tiếp tục audit UX/logic các màn còn lại; backup/restore/retention tổng thể + live private UAT chưa hoàn tất. Automation hiện hữu tiếp tục hữu ích, không tạo worker/supervisor trùng. Acquire lease trước sửa; release sau lưu/push checkpoint.
