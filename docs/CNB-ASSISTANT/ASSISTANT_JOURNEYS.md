@@ -152,3 +152,10 @@ Khi việc đã được lưu từ Web hoặc lệnh Zalo hợp lệ, mở Hôm 
 Bấm một dòng việc để mở đúng task trên màn Công việc, kể cả task ở trang sau; có nút Xem tất cả công việc để quay lại danh sách/tạo việc. Bấm thẻ tổng Công việc/Cần duyệt khi ở Tất cả sẽ mở danh sách chọn dự án ngay trong luồng và giữ màn đích. Hôm nay không tạo dự án hoặc gửi lời giao việc tự động. Mỗi trang50việc, xem tiếp bằng Trang việc sau; hạn hiển thị cả giờ và múi giờ dự án.
 
 Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm nay. Nếu chưa tải được danh sách dự án, dùng Làm mới workspace; lỗi không được diễn giải thành chưa có dự án. Nhắc cá nhân tiếp tục ở Lịch & nhắc hẹn, không bắt tạo dự án. MD01–MD08 trong E2E_CASES đã kiểm bằng fixture riêng, không phải nghiệm thu live Zalo owner DM.
+## Nghiên cứu Web công khai: luồng đọc, lưu và xóa
+
+Chủ mở Nghiên cứu Web, chọn dự án có thời hạn lưu, nhập nguyên câu tìm kiếm công khai hoặc URL HTTPS và xác nhận cho đúng lượt. Mỗi lượt tối đa5kết quả/3lần đọc (gồm lỗi);20lượt/24giờ, không tự gửi lại khi đứt kết nối. Câu tìm được gửi nguyên văn đến DuckDuckGo; không ghép hồ sơ hoặc dữ liệu riêng. Không cần thêm APIkey. Web ngoài chưa được kiểm chứng và không cấp quyền điều khiển trợ lý.
+
+Đọc kết quả → kiểm nguồn cuối/ngày truy cập/nhãn cắt → Lưu làm tài liệu riêng độc lập → Mở tài liệu đã lưu. Tài liệu dùng được ngay trong chat riêng, không cần duyệt từng dòng. Thảo luận từ tài liệu đã lưu chỉ điền nháp AIChat, chủ kiểm tra và gửi. Chưa có lệnh nghiên cứu từ Zalo hoặc auto-summary trong slice này.
+
+Xóa lịch sử lượt nghiên cứu chỉ xóa bản đọc tạm. Bản đã chủ động lưu là tài liệu độc lập, chủ xóa tại Tài liệu → Xóa tài liệu → đọc tên/ảnh hưởng rồi xác nhận. Nút dùng revision canonical, xóa cả tri thức/công việc/cam kết dẫn trực tiếp, làm vô hiệu kết quả phụ thuộc; không khôi phục từ researchpage hoặc tự đọc lại URL. Nội dung đã gửi ra ngoài không thể thu hồi.

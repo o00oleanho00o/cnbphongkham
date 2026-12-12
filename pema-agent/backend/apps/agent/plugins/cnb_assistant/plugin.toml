@@ -20,6 +20,12 @@ default = false
 dir = "migrations"
 prefix = "cnb_"
 
+[user_config.public_research_enabled]
+type = "boolean"
+title = "Owner-reviewed public Web research"
+description = "Exact owner-entered public queries or HTTPS links only, with per-run consent, budgets and private reference storage. No model Web tools or automatic Zalo research."
+default = false
+
 [user_config.group_replies_enabled]
 type = "boolean"
 title = "Group replies from owner-approved lines"

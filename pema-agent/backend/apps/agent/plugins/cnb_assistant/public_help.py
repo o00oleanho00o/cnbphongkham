@@ -59,4 +59,6 @@ def public_reply(kind: str, profile: dict, capabilities: dict) -> str:
         lines.append(
             "• Hỏi một người và nhận kết quả riêng: chủ dùng Hỏi & theo dõi, chọn UID và duyệt câu hỏi."
         )
+    if capabilities.get("public_research_enabled"):
+        lines.append("• Tìm hiểu nguồn công khai: chủ mở Nghiên cứu Web, kiểm tra câu tìm rồi xác nhận.")
     return "\n".join(lines)

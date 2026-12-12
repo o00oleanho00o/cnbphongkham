@@ -35,6 +35,15 @@ export function ContextPage({project,onChanged,initialEvidence,onAsk}:{project:P
    try{const result=await api.get<{passages:Passage[]}>(`${BASE}/projects/${project.id}/document-search?q=${encodeURIComponent(query)}`);setPassages(result.passages);setSearched(true);}
    catch(err){setError(messageOf(err));}finally{setBusy('');}
  };
+ const remove=async(source:Source)=>{
+   if(busy||!window.confirm(`Xóa tài liệu “${source.title}” cùng tri thức, công việc và cam kết dẫn trực tiếp từ nguồn này? Nội dung chat và báo cáo phụ thuộc nguồn sẽ không còn dùng được. Không thể thu hồi nội dung đã gửi ra ngoài.`))return;
+   setBusy(source.id);setError('');setNotice('');
+   try{await api.del(`${BASE}/projects/${project.id}/sources/${source.id}?revision=${source.revision}`);
+     if(preview?.id===source.id){setPreview(null);setPicked(null);setStatement('');}
+     setPassages(old=>old.filter(p=>p.source_id!==source.id));
+     await load();onChanged();setNotice('Đã xóa tài liệu và vô hiệu hóa nội dung phụ thuộc nguồn. Nguồn Web không được tự đọc lại.');
+   }catch(err){setError(messageOf(err));}finally{setBusy('');}
+ };
  const fact=async(confirm:boolean)=>{
    if(!preview||!picked)return;setBusy('fact');setError('');setNotice('');
    try{const created=await api.post<{id:string;revision:number;duplicate:boolean}>(`${BASE}/projects/${project.id}/facts`,{source_id:preview.id,line:picked.line,line_end:picked.line_end,quote:picked.quote,statement:statement.trim(),kind});
@@ -69,7 +78,7 @@ export function ContextPage({project,onChanged,initialEvidence,onAsk}:{project:P
  <div className="cnb-list cnb-sublist">{sources.length===0?<ui.Empty>Chưa có tài liệu trong bộ lọc.</ui.Empty>:sources.map(s=><div className="cnb-document-card" key={s.id}>
  <strong>{s.title}</strong><small>{s.line_count?.toLocaleString('vi-VN')} dòng · {s.character_count?.toLocaleString('vi-VN')} ký tự · {s.chunk_count} đoạn để tra cứu</small>
  <span className="cnb-muted">{s.indexed_at?'Sẵn sàng cho chat riêng · không cần duyệt từng dòng':'Đang chuẩn bị tra cứu'}</span>
- <div className="cnb-actions"><ui.Button variant="secondary" onClick={()=>void open(s.id)}>Đọc bản gốc</ui.Button>{onAsk&&<ui.Button variant="secondary" onClick={()=>onAsk(`Tra cứu tài liệu “${s.title}”: các vấn đề và đề xuất chính là gì? Dẫn nguồn và phân biệt đề xuất với quyết định.`)}>Hỏi trợ lý về tài liệu</ui.Button>}</div></div>)}</div>
+ <div className="cnb-actions"><ui.Button variant="secondary" disabled={!!busy} onClick={()=>void open(s.id)}>Đọc bản gốc</ui.Button>{onAsk&&<ui.Button variant="secondary" disabled={!!busy} onClick={()=>onAsk(`Tra cứu tài liệu “${s.title}”: các vấn đề và đề xuất chính là gì? Dẫn nguồn và phân biệt đề xuất với quyết định.`)}>Hỏi trợ lý về tài liệu</ui.Button>}<ui.Button variant="ghost" disabled={!!busy} busy={busy===s.id} onClick={()=>void remove(s)}>Xóa tài liệu</ui.Button></div></div>)}</div>
  <div className="cnb-actions"><ui.Button variant="secondary" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Trang trước</ui.Button><ui.Button variant="secondary" disabled={!more} onClick={()=>setPage(p=>p+1)}>Trang sau</ui.Button></div>
  <div className="cnb-divider"/><form onSubmit={e=>{e.preventDefault();void search();}}><ui.Field label="Tìm đoạn theo từ khóa trong tất cả tài liệu"><ui.Input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ví dụ: đối soát kho, chăm sóc khách hàng"/></ui.Field><ui.Button type="submit" disabled={!!busy||!query.trim()} busy={busy==='search'}>Tìm đoạn có nguồn</ui.Button></form>
  {searched&&passages.length===0&&<ui.Empty>Chưa tìm được đoạn phù hợp. Thử một vài từ khóa ngắn hơn.</ui.Empty>}

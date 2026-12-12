@@ -85,7 +85,7 @@ def is_public(address: str) -> bool:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    return ip.is_global
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_unspecified
 
 
 async def public_address(host: str, port: int, resolver: Resolver) -> str:
@@ -165,6 +165,7 @@ async def fetch(
     resolver: Resolver = system_resolver,
     transport: httpx.AsyncBaseTransport | None = None,
     form: Mapping[str, str] | None = None,
+    url_policy: Callable[[str], None] | None = None,
 ) -> Fetched:
     """GET ``url``; with ``form`` the first request is a POST of that form instead (a search page that refuses
     GET), and any redirect after it is a GET. A given ``transport`` replaces the network (tests); the address
@@ -184,7 +185,7 @@ async def fetch(
     )
     try:
         async with asyncio.timeout(timeout_s):
-            return await _follow(client, backend, url, max_bytes, max_redirects, resolver, form)
+            return await _follow(client, backend, url, max_bytes, max_redirects, resolver, form, url_policy)
     except TimeoutError as err:
         raise FetchError("timeout", "the fetch took too long") from err
     except httpx.TimeoutException as err:
@@ -205,14 +206,20 @@ async def _follow(
     max_redirects: int,
     resolver: Resolver,
     form: Mapping[str, str] | None,
+    url_policy: Callable[[str], None] | None = None,
 ) -> Fetched:
     current = start
     for hop in range(max_redirects + 1):
+        if url_policy is not None:
+            url_policy(current)
         url = _checked_url(current)
         port = url.port or DEFAULT_PORTS[url.scheme]
         backend.pins[url.host] = await public_address(url.host, port, resolver)
         post = form is not None and hop == 0
         request = client.build_request("POST" if post else "GET", url, data=form if post else None)
+        if url_policy is not None:
+            request.headers.pop("cookie", None)
+            request.headers.pop("authorization", None)
         response = await client.send(request, stream=True)
         try:
             location = response.headers.get("location")

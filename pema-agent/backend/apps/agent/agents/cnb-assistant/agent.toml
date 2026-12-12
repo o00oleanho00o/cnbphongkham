@@ -36,3 +36,4 @@ report_generation_enabled = true
 publications_enabled = true
 group_questions_enabled = true
 digests_enabled = true
+public_research_enabled = true

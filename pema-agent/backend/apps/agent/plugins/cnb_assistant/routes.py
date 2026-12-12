@@ -35,6 +35,7 @@ from .publications import Publications
 from .question_results import QuestionResults
 from .reminders import ReminderService
 from .reports import ReportService
+from .research import PublicResearch
 from .work import WorkService
 
 
@@ -319,6 +320,18 @@ class DigestCreate(DigestConfig):
     request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class ResearchStart(Body):
+    mode: Literal["search", "url"] = "search"
+    query: str = Field(min_length=1, max_length=2000)
+    confirm_public: bool = False
+    request_key: str = Field(min_length=8, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class ResearchRead(Body):
+    url: str = Field(min_length=1, max_length=2000)
+    confirm_public: bool = False
+
+
 class DigestUpdate(DigestConfig):
     revision: int = Field(ge=1)
 
@@ -338,6 +351,43 @@ def routes(plugin: CnbPlugin) -> APIRouter:
     publications = Publications(plugin)
     questions = GroupQuestions(plugin)
     digests = Digests(plugin)
+    research = PublicResearch(plugin)
+
+    @router.get("/projects/{project_id}/research")
+    async def research_list(project_id: str, request: Request, page: int = 0):
+        if not 0 <= page <= 10000:
+            raise HTTPException(422, "Trang nghiên cứu không hợp lệ.")
+        return await guarded(research.history(actor(request, project_id), project_id, page))
+
+    @router.post("/projects/{project_id}/research", status_code=201)
+    async def research_start(project_id: str, body: ResearchStart, request: Request):
+        return await guarded(research.start(actor(request, project_id), project_id, body.model_dump()))
+
+    @router.get("/projects/{project_id}/research/{research_id}")
+    async def research_detail(project_id: str, research_id: str, request: Request):
+        return await guarded(research.detail(actor(request, project_id), project_id, research_id))
+
+    @router.post("/projects/{project_id}/research/{research_id}/read")
+    async def research_read(project_id: str, research_id: str, body: ResearchRead, request: Request):
+        return await guarded(
+            research.read(
+                actor(request, project_id),
+                project_id,
+                research_id,
+                body.url,
+                confirm_public=body.confirm_public,
+            )
+        )
+
+    @router.post("/projects/{project_id}/research/{research_id}/pages/{page_id}/save")
+    async def research_save(project_id: str, research_id: str, page_id: str, request: Request):
+        return await guarded(
+            research.save_source(actor(request, project_id), project_id, research_id, page_id)
+        )
+
+    @router.delete("/projects/{project_id}/research/{research_id}")
+    async def research_delete(project_id: str, research_id: str, request: Request):
+        return await guarded(research.delete(actor(request, project_id), project_id, research_id))
 
     @router.get("/digests")
     async def digest_list(request: Request):

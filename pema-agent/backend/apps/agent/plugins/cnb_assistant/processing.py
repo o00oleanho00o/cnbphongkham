@@ -112,6 +112,10 @@ class ProcessingService:
     async def run(self) -> None:
         try:
             while True:
+                # Local retention also runs when the public research feature is subsequently disabled.
+                from .research import PublicResearch
+
+                await PublicResearch(self.plugin).expire()
                 await self.tick()
                 await asyncio.sleep(POLL_SECONDS)
         except asyncio.CancelledError:

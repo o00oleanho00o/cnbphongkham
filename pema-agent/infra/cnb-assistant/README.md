@@ -209,3 +209,10 @@ Khi việc đã được lưu từ Web hoặc lệnh Zalo hợp lệ, mở Hôm 
 Bấm một dòng việc để mở đúng task trên màn Công việc, kể cả task ở trang sau; có nút Xem tất cả công việc để quay lại danh sách/tạo việc. Bấm thẻ tổng Công việc/Cần duyệt khi ở Tất cả sẽ mở danh sách chọn dự án ngay trong luồng và giữ màn đích. Hôm nay không tạo dự án hoặc gửi lời giao việc tự động. Mỗi trang50việc, xem tiếp bằng Trang việc sau; hạn hiển thị cả giờ và múi giờ dự án.
 
 Nếu tải lỗi, số/dòng Day cũ bị ẩn và có Thử tải lại Hôm nay. Nếu chưa tải được danh sách dự án, dùng Làm mới workspace; lỗi không được diễn giải thành chưa có dự án. Nhắc cá nhân tiếp tục ở Lịch & nhắc hẹn, không bắt tạo dự án. MD01–MD08 trong E2E_CASES đã kiểm bằng fixture riêng, không phải nghiệm thu live Zalo owner DM.
+### Nghiên cứu Web công khai (migration0022)
+
+Mở Nghiên cứu Web → chọn dự án → nhập câu công khai hoặc URLHTTPS → kiểm và tick xác nhận → tìm/đọc → chọn trang → Lưu làm tài liệu riêng độc lập. Nguồn có URL/ngày truy cập và nhãn chưa kiểm chứng; dùng ngay trong AIChat mà không duyệt từng dòng. Nút Thảo luận chỉ soạn nháp, không tự gọi Model. Không cần thêmAPIkey cho DuckDuckGo. Hiện chỉ Web, chưa nhận lệnh nghiên cứu quaZalo.
+
+Mỗi lượt5kết quả/3lần đọc,20lượt/24giờ. NguồnPDF/login/JavaScript có thể không đọc được; lỗi không tựretry. Query gửi nguyên văn sau consent, không ghép hồ sơ/dữliệu riêng; chỉHTTPS công khai, chặninternalIP/credential/unsafeRedirect. Pluginflag mặcđịnhfalse, profileCNB bật tính năng nhưng mỗi lượt vẫn cần chủ xác nhận.
+
+Xóa lịch sử nghiên cứu giữ các tài liệu độc lập đã chủ động lưu. Muốn xóa nguồn: Tài liệu → Xóa tài liệu, đọc tên/ảnh hưởng rồi xác nhận. Source-delete dùng revision, xóa tri thức/công việc/cam kết dẫn trực tiếp và vô hiệu nội dung chat/báo cáo phụ thuộc; không khôi phục từ bản nghiên cứu hoặc tựfetchlại. Không thể thu hồi nội dung đã gửi trước đó. Migration dùng runner chuẩn, không chạy lạiSQLcũ; khôngrestart connector để rollout UI/backend này.

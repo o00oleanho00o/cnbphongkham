@@ -9,6 +9,7 @@ import { QuestionsPage } from "./questions-page";
 import { DigestsPage } from "./digests-page";
 import { sdk } from "./sdk";
 import "./style.css";
+const ResearchRoute=()=> <CnbPage initialTab="research"/>;
 
 sdk.register("cnb_assistant", {
   section: {title: "CNB Assistant", page: "cnb-assistant"},
@@ -22,5 +23,6 @@ sdk.register("cnb_assistant", {
     {id: "publications", title: "Gửi lên nhóm", component: PublicationsPage},
     {id: "questions", title: "Hỏi & theo dõi", component: QuestionsPage},
     {id: "digests", title: "Lịch báo cáo", component: DigestsPage},
+    {id: "research", title: "Nghiên cứu Web", component: ResearchRoute},
   ],
 });

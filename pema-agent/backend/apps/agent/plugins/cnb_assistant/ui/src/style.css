@@ -162,3 +162,5 @@ main:has(> .cnb-page) { max-width:none; }
 
 .cnb-inbox { overflow-wrap:anywhere; }
 .cnb-inbox .cnb-row-button[aria-pressed='true'] { background:#eaf5fc; }
+.cnb-research { overflow-wrap:anywhere; }
+.cnb-research-preview { max-height:360px; overflow:auto; white-space:pre-wrap; }

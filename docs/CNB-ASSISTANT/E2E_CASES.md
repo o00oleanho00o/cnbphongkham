@@ -227,3 +227,14 @@ Fixture riêng cnb-day-ui-check có backend/PostgreSQL thật, không connector/
 | MD08 | Keyboard Enter trên task051 trang2→đúng1task; năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 ở Day/chooser không overflow; ảnh desktop/mobile đã xem. PASS |
 
 API PostgreSQL3focused PASS3.765s: counts đúng scope/archived/deferred, canonical owner/auth, phân trang50+2 không trùng, invalidpage422, projectngoài scope404, exacttaskfilter không đọc chéo project. Full321/321PASS376.741s. Bộ kiểm console trước fault injection rỗng;503 là lỗi cố ý tạo để kiểm recovery, sau rebuild/reload không có consoleerrors. Chưa kiểm toàn bộ accessibility, forced out-of-order network hoặc live DM thật qua slice này.
+## Nghiên cứu Web công khai — WR01–WR09
+
+1. WR01: Chưa tick xác nhận, nút tra cứu disabled. Sửa query/mode hoặc gửi lượt mới bỏ tick; chỉ query hiện tại đi ra ngoài. Thiếu xác nhận/giả tenant/CHAT-only/sai chủ bị chặn trước network.
+2. WR02: Tìm câu công khai → tối đa5kết quả, chọn đọc HTTPS → nguồn cuối, ngày truy cập, nhãn chưa kiểm chứng và cắt ở12.000ký tự; không thực thi chỉ dẫn từ trang.
+3. WR03: Lưu một trang hai lần → cùng sourceID, pagebody bị xóa. Mở tài liệu đến đúng URL/ngày; tìm đoạn và ownerchat dùng canonicalsource/citation, không modelWebtool.
+4. WR04: Thảo luận từ tài liệu đã lưu → nháp AIChat có tên tài liệu; chưa tự gọi Model hoặc gửiZalo. Backendchat ScriptedModel đã kiểm citations và redact sau source-delete.
+5. WR05: Reload/recreateassistant → history/results/source giữ; cùngrequestkey không network lần2. Lượt đang chạy trước crash quá1phút thànhfailed, không retry; mộtnetworkrequest/chủ.
+6. WR06: Xóa lịch sử có confirm → xóa pagepreview nhưng giữ sourceđã chủ động lưu. Tài liệu → Xóa tài liệu: cancel giữ nguyên; confirm dùngrevision thật, gỡ preview/searchhits và sourcekhông tự khôi phục. Cảnh báo nêu cả tri thức/công việc/cam kết dẫn trực tiếp. Xóa source làm privatechat citation bịredact.
+7. WR07: Local/private/linkcócredential/redirectdowngrade/privateDNS bị chặn; TLS/DNSpin, khôngcookie/auth quaredirect. Boundsbytes/deadline/redirect và3pageattempt kểcảlỗi;20lượt/ngày khôngreset khi xóahistory.
+8. WR08: Tắtfeature/đổi project/revoke giữa fetch chặnbody; TTL hoặc giảmretention xóabảnđọctạm, cleanup vẫn chạy khi featureoff. Chỉ chủ/cùngtenant-agent-project; khôngpublish nguồn ra nhóm.
+9. WR09: Browser1920×1080/1440×900/1280×720/1024×768/390×844 khôngoverflow; loading/failure/historyreload/focusheading/xóa cófeedback. Khôngconnector hoặcAPIkey thật trongfixture; chỉ querycôngkhai raWeb.

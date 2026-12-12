@@ -38,6 +38,7 @@ from cnb_assistant.tests.publication_cases import PublicationCases
 from cnb_assistant.tests.question_result_cases import QuestionResultCases
 from cnb_assistant.tests.reminder_cases import ReminderCases
 from cnb_assistant.tests.report_cases import ReportCases
+from cnb_assistant.tests.research_cases import ResearchCases
 from cnb_assistant.work import WorkService
 from fastapi import FastAPI
 from psycopg import sql
@@ -51,6 +52,7 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
+    ResearchCases,
     InboxReviewCases,
     DMDigestCases,
     DMQuestionCases,

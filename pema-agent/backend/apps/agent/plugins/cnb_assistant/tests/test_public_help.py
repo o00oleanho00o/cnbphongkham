@@ -68,6 +68,7 @@ class PublicHelp(unittest.TestCase):
                 "reminders_enabled": True,
                 "report_generation_enabled": True,
                 "digests_enabled": True,
+                "public_research_enabled": True,
             },
         )
         for feature in (
@@ -76,6 +77,7 @@ class PublicHelp(unittest.TestCase):
             "Lịch & nhắc hẹn",
             "Lịch báo cáo",
             "chat Zalo riêng đã bật",
+            "Nghiên cứu Web",
         ):
             self.assertIn(feature, enabled)
         self.assertNotIn("PRIVATE", enabled)
@@ -88,6 +90,7 @@ class PublicHelp(unittest.TestCase):
                 "owner_dm_enabled",
                 "publications_enabled",
                 "group_questions_enabled",
+                "public_research_enabled",
                 "reminders_enabled",
                 "report_generation_enabled",
                 "digests_enabled",
