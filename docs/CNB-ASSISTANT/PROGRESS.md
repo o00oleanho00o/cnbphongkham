@@ -1,6 +1,6 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0020**, LAN8091 healthy. Main đã có chẩn đoán chat riêng; nháp câu hỏi từ DM đang chốt kiểm chứng trước rollout. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0020**, LAN8091 healthy, feature **df68ac0c** đã push và triển khai. Main có chẩn đoán chat riêng và nháp câu hỏi từ DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
@@ -8,7 +8,7 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 | B Deployment | local/LAN8091, schema0020 và auth độc lập healthy; backup/restore toàn bộ chưa kiểm chứng | Lead |
 | C Zalo/identity | owner chung, UID/consent, discovery/onboarding; AgentTest giới thiệu/thông báo/ghi lịch đã live PASS, DM thật còn cần bật quyền/UAT | Lead |
 | D Second Brain | tài liệu riêng dùng ngay, locator/citations, optional batch review/correction/delete; hai transcript và Web/model thật đã kiểm; parser/consolidation còn thiếu | Lead |
-| E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng và một lượt hỏi tiếp đã triển khai; câu hỏi từ DM đang chốt, engine do chủ bật | Lead |
+| E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng, một lượt hỏi tiếp và nháp từ DM đã triển khai; engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
 | G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
 | H Integration | full cuối281/281 PASS342.822s gồm UID khớp nguyên vẹn; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
@@ -544,3 +544,11 @@ Full cuối session81972 **281/281 PASS,342.822s**, gồm UID khớp nguyên v�
 UAT fixture/browser/protocol đã đạt trước thay đổi UID exact match: nháp khi engineoff→chủ bật trên Web→review UID/nhóm/account/nơi báo→duyệt→1GROUP→reply có nguồn→1USER report, cộng1USERack ban đầu. Tổng3deliveries/0modelcalls, restart/replay không tăng;5viewport gồm1920×1080 khôngoverflow, consoleerrors[], desktop/mobile đã xem. Fixture/tab/viewport đã dọn. Không coi fakeprovider là live owner DM UAT. Code chính thức đang chạy đã kiểm riêng nhận đúng intent mention+bạnlàai; metadata AgentTest ghi provider_sent giới thiệu06:44, không gửi thêm tin thật. Tin cũ22:25 trước bản sửa; plain text @Tên chưa chắc tạo mention.
 
 Không migration mới sau0020. Đơn vị sẵn sàng commit/push integration và recreate chỉassistant giữ volumes/secrets/connector. Không tự bật DMgrant/cases/lịch hoặc gửi thật. Main trước rollout0activeDMgrant/0enabledschedule/0publicationqueue. Còn scheduled commands/research opt-in/backup-restore-retention toàn bộ/live privateUAT; không gọi toàn bộ sản phẩm complete. Điểm khôi phục tiếp theo là ghi exactfeaturecommit/image/health/runtime/counts sau rollout, không chạy lại SQL cũ hoặc tạo supervisor trùng.
+
+## Đã triển khai nháp câu hỏi từ DM — 12/12/2026 08:38
+
+Feature **df68ac0cb1b05d67843b9924e4f1e0388d6ea0c6** đã push feat/cnb-assistant, remote ref đối chiếu khớp. Chỉ recreate assistant, không migration mới/schema0020 giữ nguyên. Image main **sha256:0be462a1b013db54ef75494397bacbe623f680b399320cc37805bbb5ae61ebb5**; LANhealth200/statusok và3serviceshealthy. Connector giữ started_at16:52:53UTC ngày11/12, không restart/mất phiên. Runtime role đọc được metadata: question/digestheartbeat3giây,last_errorNULL;0activeDMgrant/0enabledschedule/0publicationqueue. Không tự bật quyền/cases/lịch hoặc gửi tin thật. Main không có phiên owner browser; authenticatedUAT đã đạt trên fixture cùng UI source, không mạo danh để thử main.
+
+Full cuối281/281PASS342.822s, build/RuffF/I/format8files/diffcheck đạt; sau full chỉ format whitespace và docs. Fixture/tabs/viewport đã dọn, không còn testworker/session chạy. Hai untracked cũ package-pormpt-no-commit và skillcache được giữ ngoài commit. Chủ có thể dùng lệnh “Hỏi [tên người] trong nhóm [tên nhóm]: [câu hỏi]” sau khi bật quyền DM; thêm “rồi báo tôi” để chọn chính chat chủ nhận kết quả. Nháp chờ duyệt tại Hỏi & theo dõi, không tự gửi. README/E2E/ADR/journeys đã cập nhật.
+
+Đối chiếu riêng AgentTest: bản đang chạy nhận identity_question không cần tri thức duyệt; metadata ghi giới thiệu provider_sent lúc06:44 ngày12/12. Đoạn22:25 ngày11/12 trước bản sửa. Không gửi thêm tin hoặc đọc transcript để xác nhận. Next atomic task: lệnh lịch báo cáo rõ với preview/opt-in; research công khai và backup/restore/retention tổng thể vẫn cần gate. Supervisor hiện hữu tiếp tục hữu ích; releaselease sau lưu/push checkpoint, acquire trước lần sau, không worker trùng hoặc mergebase.
