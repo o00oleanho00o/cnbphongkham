@@ -1,6 +1,6 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **38984f3f** đã push và triển khai; nhắc hẹn được harden và sửa mobile form. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **cb9aa41f** đã push và triển khai; đã sửa nhắc hẹn, mobile form và quyền tạo việc theo từng tin trong AI Chat. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
@@ -632,3 +632,11 @@ Browser UAT sử dụng backend và PostgreSQL thật với Model giả trong fi
 Lệnh đối chiếu đầu bị lỗi chuỗi literal backslash-n; fixture đã bị dọn trước khi đọc số liệu. Lượt đó không được tính đạt các assertion DB. Đã tạo lại fixture, lặp lại hành trình trên và chạy `.local/cnb-assistant/chat-guard-verify.py` đạt toàn bộ assertion trước teardown. Cả hai fixture đã dọn đủ3containers/3volumes/network; tab33/34 đã đóng và viewport đã reset. Không có connector thật, API key thật hoặc quyền DM trong fixture.
 
 Đơn vị sẵn sàng commit/push và recreate riêng assistant. Main tại checkpoint vẫn38984f3f/schema0021/imagee31d9de2. Inbox cần bổ sung xem nguồn/mở đối tượng, MyDay cần cải thiện điều hướng khi xem toàn workspace; chưa tuyên bố audit toàn bộ màn đã hoàn tất. Research công khai opt-in, backup/restore, retention toàn hệ thống và live private UAT còn mở.
+
+## Đã triển khai sửa thao tác AI Chat — 12/12/2026 13:11
+
+Feature **cb9aa41f3e0c7fc3f1f3309145db4cb8c71473c9** đã push và đối chiếu remote feat/cnb-assistant khớp. Main dùng image **sha256:92ff649a8f461cd188fb7f753f5211f989c496cebe915b01c589e763b7b1d8db**; kiểm tra bundle đang phục vụ có nội dung quyền theo từng tin. Chỉ recreate assistant, không migration mới/schema0021 giữ nguyên, không thay cấu hình Model hoặc quyền thật. LANhealth200/statusok, cả3serviceshealthy. Connector giữ started_at2026-12-11T16:52:53.609265808Z. Heartbeat reminder3giây/digest7giây, last_error_code=null; activeDMgrant0, enabledschedule0, publicationqueue0.
+
+Browser và PostgreSQL UAT đã ghi ở checkpoint trước; fixture/tabs đã dọn, không còn test process. Không gửi tin Zalo thật ở đơn vị này. Full backend310/310 là bằng chứng của slice nhắc hẹn trước, không diễn giải thành rerun sau UI. Build cuối và C01–C05 đã đạt. Hai thư mục operator chưa track giữ nguyên, không stage .local/secrets/data. Chưa hoàn tất toàn bộ sản phẩm.
+
+Điểm tiếp tục: bổ sung xem nguồn và mở đúng đối tượng trong Action Inbox; kiểm loading/error/retry và điều hướng MyDay khi chưa chọn dự án. Sau đó tiếp tục research công khai có opt-in và các gate backup/restore/retention, live private UAT. Acquire lease trước sửa, đọc checkpoint cuối và không tạo worker hoặc supervisor trùng. Automation44f0987f-4df6-4ba4-8c33-90be1a96bed9 còn hữu ích. Không tự bật DM/cases/lịch hoặc merge base/force-push.
