@@ -25,6 +25,7 @@ from cnb_assistant.plugin import CnbPlugin
 from cnb_assistant.processing import ProcessingService
 from cnb_assistant.reports import ReportService
 from cnb_assistant.routes import routes
+from cnb_assistant.tests.chat_provenance_cases import ChatProvenanceCases
 from cnb_assistant.tests.digest_cases import DigestCases
 from cnb_assistant.tests.dm_digest_cases import DMDigestCases
 from cnb_assistant.tests.dm_question_cases import DMQuestionCases
@@ -53,6 +54,7 @@ from agentcore.harness.model.scripted import ScriptedModel, calls, reply, tool_c
 
 
 class Integration(
+    ChatProvenanceCases,
     DMResearchCases,
     ResearchCases,
     InboxReviewCases,

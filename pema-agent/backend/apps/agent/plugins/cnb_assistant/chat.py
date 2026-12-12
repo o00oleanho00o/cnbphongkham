@@ -88,6 +88,7 @@ class OwnerChat:
         origin_event_id: str | None = None,
     ) -> dict[str, Any]:
         actor.require_owner()
+        await ProjectBriefs(self.plugin).verify(actor, [])
         projects = await self.plugin.projects(actor)
         project = next((p for p in projects if p["id"] == project_id and p["status"] == "active"), None)
         if project is None:
@@ -153,6 +154,9 @@ class OwnerChat:
                         },
                         pid,
                     )
+                await documents.verify_citations(
+                    actor, pid, [c for c in citations if c.get("project_id", pid) == pid]
+                )
                 results.append(
                     {
                         "project_id": pid,
@@ -212,6 +216,9 @@ class OwnerChat:
                             },
                             pid,
                         )
+                await documents.verify_citations(
+                    actor, pid, [c for c in citations if c.get("project_id", pid) == pid]
+                )
                 results.append(
                     {
                         "project_id": pid,
@@ -322,16 +329,21 @@ class OwnerChat:
         if workspace:
 
             async def project_list(args: SearchArgs, ctx: ToolContext) -> ToolOutput:
+                selected = [p for p in permitted.values() if args.query.casefold() in p["title"].casefold()][
+                    :8
+                ]
+                for p in selected:
+                    remember_project(p["id"])
                 return ToolOutput(
                     text=json.dumps(
-                        [{"id": p["id"], "title": p["title"]} for p in permitted.values()], ensure_ascii=False
+                        [{"id": p["id"], "title": p["title"]} for p in selected], ensure_ascii=False
                     )
                 )
 
             tools.append(
                 ToolSpec(
                     name="cnb_projects",
-                    description="Danh sách dự án riêng của chủ. Chọn project_id khi tra cứu dự án cụ thể; query trống tìm tối đa8 dự án mỗi lượt.",
+                    description="Danh sách dự án riêng của chủ, tối đa8 tên mỗi lượt. Dùng query là một phần tên để tìm dự án chưa thấy; query trống xem8 tên đầu. Chọn project_id chính xác khi tra cứu chi tiết.",
                     args_model=SearchArgs,
                     handler=project_list,
                     read_only=True,

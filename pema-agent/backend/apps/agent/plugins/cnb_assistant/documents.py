@@ -119,7 +119,9 @@ class DocumentService:
             """SELECT s.id FROM agent_rt.cnb_source s
           JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id)
           WHERE s.tenant_id=:tenant AND s.agent=:agent AND s.project_id=:project
-          AND p.status='active' AND s.indexed_hash IS DISTINCT FROM s.content_hash ORDER BY s.id LIMIT 5""",
+          AND p.status='active' AND p.retention_days IS NOT NULL
+          AND s.created_at+make_interval(days=>p.retention_days)>now()
+          AND s.indexed_hash IS DISTINCT FROM s.content_hash ORDER BY s.id LIMIT 5""",
             {"project": project},
         )
         for row in pending:
@@ -141,6 +143,7 @@ class DocumentService:
           ON (s.tenant_id,s.agent,s.project_id,s.id)=(c.tenant_id,c.agent,c.project_id,c.source_id)
           JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id)
           WHERE c.tenant_id=:tenant AND c.agent=:agent AND c.project_id=:project AND p.status='active'
+          AND p.retention_days IS NOT NULL AND s.created_at+make_interval(days=>p.retention_days)>now()
           AND s.visibility='private' AND c.source_hash=s.content_hash"""
         if terms:
             select += " AND to_tsvector('simple',c.search_text) @@ to_tsquery('simple',:query) ORDER BY ts_rank_cd(to_tsvector('simple',c.search_text),to_tsquery('simple',:query)) DESC,s.created_at,c.chunk_no LIMIT :limit"
@@ -158,6 +161,9 @@ class DocumentService:
         from .memory import MemoryService
 
         row = await MemoryService(self.plugin).source(actor, project, source)
+        await self.verify_citations(
+            actor, project, [{"source_id": source, "source_hash": row["content_hash"]}]
+        )
         content = row["body"].splitlines()
         if line < 1 or line > len(content):
             raise CnbError(422, "Dòng không tồn tại trong tài liệu.")
@@ -177,14 +183,38 @@ class DocumentService:
             "total_lines": len(content),
         }
 
-    async def verify_citations(self, actor, project, citations):
+    async def verify_citations(self, actor, project, citations, *, conn=None, lock=False):
         actor.require_owner()
-        for citation in citations:
-            rows = await self.plugin._all(
-                """SELECT s.content_hash FROM agent_rt.cnb_source s
-              JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id)
-              WHERE s.tenant_id=:tenant AND s.agent=:agent AND s.project_id=:project AND s.id=:id AND p.status='active'""",
-                {"project": project, "id": citation["source_id"]},
+        if len(citations) > 512 or any(c.get("project_id", project) != project for c in citations):
+            raise CnbError(409, "Nguồn trích dẫn không thuộc phạm vi hoặc vượt giới hạn của lượt trao đổi.")
+        if not citations:
+            return
+        if conn is None:
+            async with self.plugin.db.engine.connect() as opened:
+                return await self.verify_citations(actor, project, citations, conn=opened, lock=lock)
+        rows = (
+            (
+                await conn.execute(
+                    text(
+                        """SELECT s.id,s.content_hash FROM agent_rt.cnb_source s
+          JOIN agent_rt.cnb_project p ON (p.tenant_id,p.agent,p.id)=(s.tenant_id,s.agent,s.project_id)
+          WHERE s.tenant_id=:tenant AND s.agent=:agent AND s.project_id=:project AND s.id=ANY(CAST(:ids AS text[]))
+          AND p.status='active' AND p.retention_days IS NOT NULL
+          AND s.created_at+make_interval(days=>p.retention_days)>now() ORDER BY s.id"""
+                        + (" FOR SHARE OF s,p" if lock else "")
+                    ),
+                    {
+                        "tenant": self.plugin.tenant,
+                        "agent": self.plugin.agent,
+                        "project": project,
+                        "ids": list({c["source_id"] for c in citations}),
+                    },
+                )
             )
-            if not rows or rows[0]["content_hash"] != citation["source_hash"]:
-                raise CnbError(409, "Nguồn đã thay đổi hoặc bị xóa trong lúc trả lời. Hãy hỏi lại.")
+            .mappings()
+            .all()
+        )
+        hashes = {row["id"]: row["content_hash"] for row in rows}
+        for citation in citations:
+            if hashes.get(citation["source_id"]) != citation["source_hash"]:
+                raise CnbError(409, "Nguồn đã đổi, bị xóa hoặc hết thời hạn lưu. Hãy hỏi lại.")

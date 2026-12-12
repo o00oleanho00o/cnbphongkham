@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
 from .chat import OwnerChat
+from .documents import DocumentService
 from .domain import CnbError
+from .project_briefs import ProjectBriefs
 from .report_intents import report_request
 from .reports import ReportService
 
@@ -18,22 +21,87 @@ class OwnerConversations:
         self.plugin = plugin
         self.scope = {"tenant": plugin.tenant, "agent": plugin.agent}
 
-    async def sessions(self, actor, project):
-        actor.require_owner()
-        return {
-            "sessions": await self.plugin._all(
-                """SELECT id,title,created_at,updated_at FROM agent_rt.cnb_chat_session
-          WHERE tenant_id=:tenant AND agent=:agent AND project_id=:project AND owner_subject=:owner
-          ORDER BY updated_at DESC,id LIMIT 100""",
-                {"project": project, "owner": actor.subject},
+    async def project_on(self, actor, project, *, conn=None, lock=False):
+        if conn is None:
+            async with self.plugin.db.engine.connect() as opened:
+                return await self.project_on(actor, project, conn=opened, lock=lock)
+        await ProjectBriefs(self.plugin).verify(actor, [], conn=conn)
+        row = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT id,revision,retention_days FROM agent_rt.cnb_project WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='active' AND retention_days IS NOT NULL"
+                        + (" FOR SHARE" if lock else "")
+                    ),
+                    {**self.scope, "id": project},
+                )
             )
-        }
+            .mappings()
+            .first()
+        )
+        if not row:
+            raise CnbError(404, "Dự án không còn hoạt động hoặc chưa đặt thời hạn lưu cho chat riêng.")
+        return row
+
+    async def validate_turn(self, actor, project, row):
+        actor.require_owner()
+        row = dict(row)
+        if row["status"] == "redacted":
+            row.update(question="", answer="", citations=[], report_refs=[], project_refs=[])
+            return row
+        try:
+            if row["created_at"] + timedelta(days=project["retention_days"]) <= datetime.now(UTC):
+                raise CnbError(410, "Lượt chat hết thời hạn lưu.")
+            if row["status"] == "completed":
+                if any(ref["project_id"] != project["id"] for ref in row.get("project_refs", [])):
+                    raise CnbError(409, "Nguồn chat khác phạm vi dự án.")
+                await ProjectBriefs(self.plugin).verify(actor, row.get("project_refs", []))
+                await DocumentService(self.plugin).verify_citations(
+                    actor, project["id"], row.get("citations", [])
+                )
+                await ReportService(self.plugin).verify_refs(actor, row.get("report_refs", []))
+        except CnbError:
+            async with self.plugin.db.engine.begin() as conn:
+                await conn.execute(
+                    text("""UPDATE agent_rt.cnb_chat_turn SET question='',answer='',citations='[]',report_refs='[]',project_refs='[]',status='redacted'
+                  WHERE tenant_id=:tenant AND agent=:agent AND id=:id"""),
+                    {**self.scope, "id": row["id"]},
+                )
+                await conn.execute(
+                    text(
+                        "UPDATE agent_rt.cnb_chat_session SET title='Cuộc trò chuyện đã ẩn' WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND owner_subject=:owner"
+                    ),
+                    {**self.scope, "id": row["session_id"], "owner": actor.subject},
+                )
+            row.update(
+                question="", answer="", citations=[], report_refs=[], project_refs=[], status="redacted"
+            )
+        return row
+
+    async def sessions(self, actor, project):
+        p = await self.project_on(actor, project)
+        rows = await self.plugin._all(
+            """SELECT s.id,s.title,s.created_at,s.updated_at,t.id turn_id,t.session_id,t.question,t.status,
+          t.created_at turn_at,t.citations,t.project_refs,t.report_refs FROM agent_rt.cnb_chat_session s
+          LEFT JOIN LATERAL (SELECT * FROM agent_rt.cnb_chat_turn WHERE tenant_id=s.tenant_id AND agent=s.agent AND session_id=s.id ORDER BY created_at,id LIMIT 1) t ON true
+          WHERE s.tenant_id=:tenant AND s.agent=:agent AND s.project_id=:project AND s.owner_subject=:owner
+          ORDER BY s.updated_at DESC,s.id LIMIT 100""",
+            {"project": project, "owner": actor.subject},
+        )
+        result = []
+        for row in rows:
+            title = row["title"]
+            if row["turn_id"]:
+                turn = await self.validate_turn(
+                    actor, p, {**row, "id": row["turn_id"], "created_at": row["turn_at"]}
+                )
+                if turn["status"] == "redacted":
+                    title = "Cuộc trò chuyện đã ẩn"
+            result.append({k: row[k] for k in ("id", "created_at", "updated_at")} | {"title": title})
+        return {"sessions": result}
 
     async def create(self, actor, project):
-        actor.require_owner()
-        projects = await self.plugin.projects(actor)
-        if not any(p["id"] == project and p["status"] == "active" for p in projects):
-            raise CnbError(404, "Dự án không còn hoạt động.")
+        await self.project_on(actor, project)
         sid = uuid.uuid4().hex
         async with self.plugin.db.engine.begin() as conn:
             await conn.execute(
@@ -45,7 +113,7 @@ class OwnerConversations:
         return {"id": sid}
 
     async def _session(self, actor, project, sid):
-        actor.require_owner()
+        await self.project_on(actor, project)
         rows = await self.plugin._all(
             """SELECT id,title FROM agent_rt.cnb_chat_session WHERE tenant_id=:tenant AND agent=:agent
           AND id=:id AND project_id=:project AND owner_subject=:owner""",
@@ -57,11 +125,15 @@ class OwnerConversations:
 
     async def turns(self, actor, project, sid):
         session = await self._session(actor, project, sid)
+        p = await self.project_on(actor, project)
         turns = await self.plugin._all(
-            """SELECT * FROM (SELECT id,question,answer,status,created_at,citations,report_refs FROM agent_rt.cnb_chat_turn
+            """SELECT * FROM (SELECT id,session_id,question,answer,status,created_at,citations,report_refs,project_refs FROM agent_rt.cnb_chat_turn
           WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id ORDER BY created_at DESC,id DESC LIMIT 200) recent ORDER BY created_at,id""",
             {"id": sid},
         )
+        turns = [await self.validate_turn(actor, p, row) for row in turns]
+        if any(row["status"] == "redacted" for row in turns):
+            session = {**session, "title": "Cuộc trò chuyện đã ẩn"}
         return {"session": session, "turns": turns}
 
     async def ask(self, actor, project, sid, message, request_id, *, allow_actions=False, model=None):
@@ -78,10 +150,16 @@ class OwnerConversations:
                 raise CnbError(409, "Chat đang xử lý câu trước. Vui lòng chờ.")
             try:
                 prior = await self.plugin._all(
-                    "SELECT id,answer,status,question,citations,report_refs FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
+                    "SELECT * FROM agent_rt.cnb_chat_turn WHERE tenant_id=:tenant AND agent=:agent AND session_id=:id AND request_id=:request",
                     {"id": sid, "request": request_id},
                 )
                 if prior:
+                    prior = [await self.validate_turn(actor, await self.project_on(actor, project), prior[0])]
+                    if prior[0]["status"] == "redacted":
+                        raise CnbError(
+                            409,
+                            "Nguồn của lượt trước không còn hợp lệ. Gửi câu hỏi mới để dùng dữ liệu hiện tại.",
+                        )
                     if prior[0]["question"] != message:
                         raise CnbError(409, "Mã yêu cầu đã dùng cho nội dung khác.")
                     if prior[0]["status"] == "completed":
@@ -98,6 +176,8 @@ class OwnerConversations:
                 history = (await self.turns(actor, project, sid))["turns"][-8:]
                 eligible_history = []
                 inherited_reports = []
+                inherited_citations = []
+                inherited_projects = []
                 for item in history:
                     if item["status"] != "completed" or (report_request(message) and item["report_refs"]):
                         continue
@@ -108,6 +188,10 @@ class OwnerConversations:
                     eligible_history.append(item)
                     inherited_reports.extend(
                         ref for ref in item["report_refs"] if ref not in inherited_reports
+                    )
+                    inherited_citations.extend(c for c in item["citations"] if c not in inherited_citations)
+                    inherited_projects.extend(
+                        ref for ref in item["project_refs"] if ref not in inherited_projects
                     )
                 tid = uuid.uuid4().hex
                 async with self.plugin.db.engine.begin() as conn:
@@ -130,6 +214,12 @@ class OwnerConversations:
                     )
                     result["report_refs"] = inherited_reports + [
                         r for r in result.get("report_refs", []) if r not in inherited_reports
+                    ]
+                    result["citations"] = inherited_citations + [
+                        c for c in result.get("citations", []) if c not in inherited_citations
+                    ]
+                    result["project_refs"] = inherited_projects + [
+                        r for r in result.get("project_refs", []) if r not in inherited_projects
                     ]
                     await self._save(actor, sid, tid, message, result)
                 except BaseException:
@@ -154,12 +244,33 @@ class OwnerConversations:
 
     async def _save(self, actor, sid, tid, message, result):
         async with self.plugin.db.engine.begin() as conn:
+            pid = (
+                await conn.execute(
+                    text(
+                        "SELECT project_id FROM agent_rt.cnb_chat_session WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND owner_subject=:owner"
+                    ),
+                    {**self.scope, "id": sid, "owner": actor.subject},
+                )
+            ).scalar_one()
+            # Origin/access rows precede project/report locks in deletion and send paths.
             await ReportService(self.plugin).verify_refs(
                 actor, result.get("report_refs", []), conn=conn, lock=True
             )
+            p = await self.project_on(actor, pid, conn=conn, lock=True)
+            refs = result.get("project_refs", [])
+            anchor = {"project_id": pid, "revision": p["revision"]}
+            if anchor not in refs:
+                refs = [*refs, anchor]
+            if any(ref["project_id"] != pid for ref in refs):
+                raise CnbError(409, "Nguồn câu trả lời không thuộc cuộc trò chuyện này.")
+            await ProjectBriefs(self.plugin).verify(actor, refs, conn=conn, lock=True)
+            await DocumentService(self.plugin).verify_citations(
+                actor, pid, result.get("citations", []), conn=conn
+            )
+            result["project_refs"] = refs
             saved = await conn.execute(
                 text("""UPDATE agent_rt.cnb_chat_turn SET answer=:answer,
-              citations=CAST(:citations AS jsonb),report_refs=CAST(:reports AS jsonb),status='completed'
+              citations=CAST(:citations AS jsonb),report_refs=CAST(:reports AS jsonb),project_refs=CAST(:refs AS jsonb),status='completed'
               WHERE tenant_id=:tenant AND agent=:agent AND id=:id AND status='running'"""),
                 {
                     **self.scope,
@@ -167,6 +278,7 @@ class OwnerConversations:
                     "answer": result["text"],
                     "citations": json.dumps(result.get("citations", [])),
                     "reports": json.dumps(result.get("report_refs", [])),
+                    "refs": json.dumps(refs),
                 },
             )
             if saved.rowcount != 1:

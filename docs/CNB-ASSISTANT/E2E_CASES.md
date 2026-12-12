@@ -252,3 +252,21 @@ API PostgreSQL3focused PASS3.765s: counts đúng scope/archived/deferred, canoni
 10. DR10: Signed callback→worker→fake USER ack→Web consent→public fetch→source→assistant recreate/replay→revoke. Phân biệt fakeconnector/0Model với live Zalo; không gửi thật khi chạy fixtures.
 
 Bằng chứng slice: focused12tests PostgreSQL27.528s; full359/359431.075s (gồm9parser tests từ nền trước); browser/protocol fixture và mạng công khai thật đã ghi TEST_REPORT. Không đồng nghĩa đã nghiệm thu nick Zalo thật hoặc toàn sản phẩm hoàn chỉnh.
+
+## Lịch sử chat và nguồn — CP01–CP11, migration0024
+
+| Case | Thao tác và kết quả cần có | Bằng chứng |
+|---|---|---|
+| CP01 | Chat hỏi tài liệu → hỏi tiếp không gọi tool mới → cả2lượt giữ citation và revision project sau restart. Bấm nguồn mở đúng bản gốc/dòng. | PostgreSQL + browser fixture |
+| CP02 | Đổi hash source → list ẩn tên câu hỏi, detail xóa payload/refs; retry request_id cũ trả409 trước Model. | PostgreSQL |
+| CP03 | Source quá retention → search/read không trả text; lượt tool không đưa nội dung hết hạn vào Model. | PostgreSQL |
+| CP04 | Lịch sử có source hết hạn → không tái dùng question/answer ở Model; hỏi mới được, không có citation cũ. | PostgreSQL + browser fixture |
+| CP05 | Revision project đổi hoặc lượt chat quá retention → lượt cũ redacted, không giữ raw text/refs. | PostgreSQL |
+| CP06 | Project archived hoặc thiếu retention → list/create/detail/ask bị chặn. | PostgreSQL |
+| CP07 | Actor mang role owner nhưng khác canonical subject → bị403 trước list/create/model; không lấy tên để xác thực. | PostgreSQL |
+| CP08 | Source hash đổi đúng lúc save follow-up → save thất bại, turn failed/answer rỗng; không lưu câu trả lời kế thừa. | PostgreSQL |
+| CP09 | Legacy turn chưa có project_refs → vẫn gắn project gốc; citation hết hạn vẫn bịẩn. | PostgreSQL |
+| CP10 | Workspace directory có10dự án → tối đa8kết quả; query tìm tên cụ thể; mọi tên trả cho Model có dependency revision. | PostgreSQL, owner registry |
+| CP11 | Save giữ project lock; transaction khác xóa nguồn khác cùng project → contention thật qua pg_blocking_pids; cả2hoàn tất không deadlock, deletion cuối xóa raw text/citations/report_refs/project_refs và title. | PostgreSQL concurrency |
+
+Browser dùng port8092, account/project/source giả, backend/PostgreSQL/worker thật và Model giả riêng; không connector hoặc APIkey thật. Đã kiểm reload và recreateassistant vẫn2lượt/2citation; source expiry làm2lượt ẩn, tiếp tục hỏi được1lượt sạch. Model requests có sourcecontent theo thứ tự false/true/true/false. Năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 không overflow, consoleerrorrỗng; đã xem ảnh desktop/mobile. Chưa kiểm Web chat toàn workspace hoặc live owner DM bằng slice này.
