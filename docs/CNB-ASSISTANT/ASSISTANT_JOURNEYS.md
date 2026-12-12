@@ -121,3 +121,13 @@ Vòng sau mặc định Web; chọn nhận Zalo riêng cần quyền mới đủ
 ## Nhắc hẹn từ owner DM — contract sử dụng
 
 Chủ nhắn riêng “nhắc mình sau 10 phút uống nước” hoặc “nhắc tôi ngày mai 8h kiểm tra báo cáo”. Trợ lý chỉ tạo một nhắc một lần khi câu hiện tại rõ, có thời điểm và nội dung; câu kể lại, phủ định, ví dụ, nhiều giờ hoặc lịch lặp phải hỏi lại và không tạo bản ghi. Web luôn giữ bản nhắc để xem trạng thái; Zalo riêng chỉ là đích tùy chọn khi UID chủ, grant, project và retention còn hiệu lực tới thời điểm gửi. Revoke, tắt server, xóa hoặc làm rỗng nguồn chặn gửi; không retry mù khi kết quả unknown.
+
+## C01–C05 — AI Chat và quyền tạo việc theo từng tin
+
+- C01: Chọn dự án → AI Chat → nhập yêu cầu tạo việc → tick cho phép → nhấp Gửi hai lần. Khi chờ, composer/lịch sử/cuộc trò chuyện mới bị khóa, có trạng thái xử lý; kết quả chỉ một lượt chat và một công việc.
+- C02: Sau C01, ô cho phép đã bỏ tick. Gửi tin thảo luận tiếp theo: model không nhận tool tạo task và không phát sinh việc mới.
+- C03: Ép Model lỗi trong fixture: hiển thị lỗi, mở lại composer với nguyên nội dung đã nhập, quyền tạo việc vẫn tắt. Kiểm Công việc trước khi chủ quyết định gửi lại; không tự retry.
+- C04: Tải lại Web → AI Chat → tự mở lịch sử vừa dùng của đúng dự án; các lượt thành công/lỗi vẫn có trạng thái thật. Đổi dự án không dùng lịch sử ngoài scope.
+- C05: Kiểm layout ở1920×1080,1440×900,1280×720,1024×768,390×844, không tràn document. Loading hội thoại khóa gửi để không nhắn nhầm cuộc trò chuyện trước.
+
+C01–C04 đã kiểm qua browser→HTTP→realbackend/Postgres với fakeModel riêng, khôngliveZalo:1task/2completed/1failed,4modelrequests,tasktoolflags[true,true,false,false]. C05 nămviewportkhôngoverflow. Scope/backendregressions theo suite310đãghi trongTEST_REPORT, khônggọilàrerunmớichosliceUI.

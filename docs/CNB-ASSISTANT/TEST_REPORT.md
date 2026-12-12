@@ -646,3 +646,27 @@ Commit **38984f3fdbacc439ff67b677bf744fd8ab737e33** đã push và đối chiếu
 Full source hiện tại **310/310 PASS366.670s**, parser riêng8/8PASS0.003s, RuffF/I/format4files và finalDocker/TypeScript/VitebuildPASS. Sau full chỉ đổi CSS gridchildren min-width:0 và docs; không đổi backendlogic. Browserfixture nhắc Web tạo/persist sau recreate, quyềnZalooff→optiondisabled+linksetup; năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 khôngoverflow, consoleerrors[], screenshotdesktop/mobile đãxem. Lần đầu phát hiện390scrollWidth416, bản sửa cuối375. Fixturecnb-reminder-refinement-ui-check đã teardown đủ3containers/3volumes/network, tabs tạm đóng/viewportreset. Không gửi thêm tin thật hoặc bậtquyền trên main.
 
 AgentTest đã đối chiếu trên UI hiện hữu và metadata: câu giới thiệu06:44 trả persona công khai; tin22:25 trước bản sửa. Câu hỏi dựán10:27 bị audiencegate; không tự chia sẻ tài liệu riêng. Maingroupactive/respond/listen/share/retention cònhiệulực,0pending. Không ghi UID/transcript thật vàoGit. Haiuntrackedoperator vẫngiữngoàiGit; khôngmergebasereset/forcepush. Nextatomic: audit MyDay/AIChat/Inbox và hành trình người mới; sau đó researchpublicopt-in/backup-restoreretention/liveprivateUAT vẫnopen. Supervisor hiện hữu cònhữích, khôngtạochat/worker/automationtrùng.
+
+## WIP AI Chat: quyền theo từng tin và trạng thái tải — 12/12/2026
+
+Đã audit MyDay/AIChat/Inbox. Phát hiện AIChat giữ allow_actions sau gửi dù nhãn nói chỉ tin hiện tại; textarea vẫn nhập được khi busy rồi bị clear ở response. Sửa UI một file: ref chống submit trùng trong cùng lượt, snapshot consent rồi reset, khóa composer/new/history khi busy hoặc loading, bỏ stale open response, giữ message khi lỗi và nhắc kiểm công việc trước gửi lại. Không sửa backend/API/schema, không mở scope hoặc gửi Zalo.
+
+FinalDocker/TypeScript/VitebuildPASS image92ff649a; gitdiffcheckPASS. Fullbackend310/310366.670s ở slice trước, không coi là rerun mới cho UI. Fixturecnb-chat-guard-ui-check8092 đã freshmigrate001–0021 riêng và seed synthetic owner/project; servicezalo là FastAPI fake model, không có connector hay outboundprovider/registry. .localchat-guard-fixture.py/seed.py/override chỉfixture. Cần browser send-with-consent→task1→consentreset→sendwithouttasktool→failuredraftpersist→historyreload→5viewports; query fake status và canonicalDB. Main giữ38984f3f/schema21/imagee31d9de2, khôngrecreate trướcUAT. Haiuntrackedgiữnguyên. NextcollectUAT/finaldocs/teardown→commitslice→recreatechỉassistant→health/push checkpoint.
+
+## AI Chat: kiểm chứng thao tác theo từng tin — 12/12/2026
+
+Đã sửa chat-page.tsx: chặn gửi trùng khi đang xử lý; quyền tạo công việc chỉ áp dụng cho tin hiện tại và tự bỏ tick ngay khi gửi; khóa ô nhập, tạo và mở hội thoại khi đang tải hoặc gửi; bỏ phản hồi tải hội thoại đã cũ. Khi Model lỗi, giữ nguyên nội dung để chủ kiểm tra và chủ động quyết định gửi lại. Không thay đổi backend, API, schema hoặc phạm vi riêng tư.
+
+Docker, TypeScript và Vite build đạt. Image cuối: `sha256:92ff649a8f461cd188fb7f753f5211f989c496cebe915b01c589e763b7b1d8db`. `git diff --check` đạt. Skill ui-ux-pro-max đã được dùng để kiểm hướng dẫn phản hồi khi gửi và trạng thái tải. Full backend gần nhất là **310/310 PASS, 366.670s** của slice nhắc hẹn; không chạy lại hoặc cộng thêm test backend cho thay đổi UI này.
+
+Browser UAT sử dụng backend và PostgreSQL thật với Model giả trong fixture riêng tại8092:
+- Nhấp Gửi hai lần với quyền tạo việc: ô nhập bị khóa, quyền bỏ tick ngay, chỉ tạo **1 công việc** và một lượt chat.
+- Tin tiếp theo không tick: Model không nhận công cụ tạo việc; không có công việc mới.
+- Tin thứ ba chủ động gây HTTP400 từ Model: có thông báo lỗi, nội dung vẫn còn trong ô nhập và quyền tạo việc tắt.
+- Tải lại Web rồi mở AI Chat: lịch sử giữ **2 lượt completed và 1 lượt failed**.
+- Đối chiếu PostgreSQL và fake Model: **1 task, 4 model requests**, cờ có công cụ tạo việc lần lượt `[true,true,false,false]`.
+- Năm viewport1920×1080,1440×900,1280×720,1024×768,390×844 không tràn document; scrollWidth lần lượt1905/1425/1265/1009/375. Console không có lỗi sau tải lại.
+
+Lệnh đối chiếu đầu bị lỗi chuỗi literal backslash-n; fixture đã bị dọn trước khi đọc số liệu. Lượt đó không được tính đạt các assertion DB. Đã tạo lại fixture, lặp lại hành trình trên và chạy `.local/cnb-assistant/chat-guard-verify.py` đạt toàn bộ assertion trước teardown. Cả hai fixture đã dọn đủ3containers/3volumes/network; tab33/34 đã đóng và viewport đã reset. Không có connector thật, API key thật hoặc quyền DM trong fixture.
+
+Đơn vị sẵn sàng commit/push và recreate riêng assistant. Main tại checkpoint vẫn38984f3f/schema0021/imagee31d9de2. Inbox cần bổ sung xem nguồn/mở đối tượng, MyDay cần cải thiện điều hướng khi xem toàn workspace; chưa tuyên bố audit toàn bộ màn đã hoàn tất. Research công khai opt-in, backup/restore, retention toàn hệ thống và live private UAT còn mở.

@@ -187,3 +187,13 @@ Tự động: bốn pure parser tests và chín PostgreSQL journeys trong `dm_qu
 | V08 | Báo cáo một lần, nhắc hẹn và hỏi dự án thông thường không bị nhận nhầm là lịch lặp; không sửa input, lệnh hơn2000ký tự làm rõ. |
 
 Tám tests trong `test_digest_intents.py`, kết quả cuối8/8PASS0.009s. Cần PostgreSQL/worker/revocation/source/retention/restart/atomicack và browser1920×1080 trước khi wire và rollout. Chưa có migration0021 hoặc schedule/gửi mới trên main trong đơn vị này.
+
+## C01–C05 — AI Chat và quyền tạo việc theo từng tin
+
+- C01: Chọn dự án → AI Chat → nhập yêu cầu tạo việc → tick cho phép → nhấp Gửi hai lần. Khi chờ, composer/lịch sử/cuộc trò chuyện mới bị khóa, có trạng thái xử lý; kết quả chỉ một lượt chat và một công việc.
+- C02: Sau C01, ô cho phép đã bỏ tick. Gửi tin thảo luận tiếp theo: model không nhận tool tạo task và không phát sinh việc mới.
+- C03: Ép Model lỗi trong fixture: hiển thị lỗi, mở lại composer với nguyên nội dung đã nhập, quyền tạo việc vẫn tắt. Kiểm Công việc trước khi chủ quyết định gửi lại; không tự retry.
+- C04: Tải lại Web → AI Chat → tự mở lịch sử vừa dùng của đúng dự án; các lượt thành công/lỗi vẫn có trạng thái thật. Đổi dự án không dùng lịch sử ngoài scope.
+- C05: Kiểm layout ở1920×1080,1440×900,1280×720,1024×768,390×844, không tràn document. Loading hội thoại khóa gửi để không nhắn nhầm cuộc trò chuyện trước.
+
+C01–C04 đã kiểm qua browser→HTTP→realbackend/Postgres với fakeModel riêng, khôngliveZalo:1task/2completed/1failed,4modelrequests,tasktoolflags[true,true,false,false]. C05 nămviewportkhôngoverflow. Scope/backendregressions theo suite310đãghi trongTEST_REPORT, khônggọilàrerunmớichosliceUI.
