@@ -1,17 +1,17 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0020**, LAN8091 healthy, feature **df68ac0c** đã push và triển khai. Main có chẩn đoán chat riêng và nháp câu hỏi từ DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **c4c3e60f** đã push và triển khai. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
 | A Audit/contracts | audit và ADR ban đầu xong; tiếp tục kiểm chứng khi tích hợp | Lead |
-| B Deployment | local/LAN8091, schema0020 và auth độc lập healthy; backup/restore toàn bộ chưa kiểm chứng | Lead |
+| B Deployment | local/LAN8091, schema0021 và auth độc lập healthy; backup/restore toàn bộ chưa kiểm chứng | Lead |
 | C Zalo/identity | owner chung, UID/consent, discovery/onboarding; AgentTest giới thiệu/thông báo/ghi lịch đã live PASS, DM thật còn cần bật quyền/UAT | Lead |
 | D Second Brain | tài liệu riêng dùng ngay, locator/citations, optional batch review/correction/delete; hai transcript và Web/model thật đã kiểm; parser/consolidation còn thiếu | Lead |
 | E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng, một lượt hỏi tiếp và nháp từ DM đã triển khai; engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
-| G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
-| H Integration | full cuối281/281 PASS342.822s gồm UID khớp nguyên vẹn; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
+| G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest source-bound đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
+| H Integration | full cuối302/302 PASS372.189s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -575,3 +575,13 @@ Full cuối302/302PASS372.189s; focusedbanđầu11/11PASS22.992s, sau đó thêm
 Fixture cnb-dm-digest-ui-check8092 đãfreshmigrate0001–0021, độc lập volumes/network vàfakebridge. Syntheticownerlogin,7ngàygrant/14ngàylưubậtquaWeb, signedDMliteral→canonicaloffdigest+1USERack/0model. Web1920: đúngdựán/UID/múigiờ/kỳ/3lầnkếtiếp/quiet/expiry, confirmbuttondisabledtrướccheck. Screenshotđãxem: phát hiện copygộpgrantvàretention, checkboxsátchữ; đãsửanhãnhạnlưutingốctáchkhỏihạnquyền, thêmCSSconsent44px/gap, khônghứaWebcóxoátừngtingốc. Cầnreloadimagecuối vàtiếptụcconsentenable/edit/restartduetime/report/replay/revoke +responsiveconsole. KhôngcoifakeproviderlàliveZalo.
 
 Fixture files.local/cnb-assistant/dm-digest-ui.override.yml vàdm-digest-fixture.py, envquestion-ui.env chỉfixture; servicenames cnb-dm-digest-ui-check-*. Tab30localhost8092 đãlogin, đangreviewlịchtắt12:00,SYNTHETICAlpha; viewport1920×1080. Khôngcónhiệmvụthủcôngcủauser. KhiresumeCUAđọcdocslạinếureset; khôngtạo fixture/workertrùng. Build11149đãthu, rebuildmới đangchạy. Full44651đãthu302PASS. Nextcollectbuild→recreatechỉfixtureassistant→reloadUI→UAT→teardown→docs/commit/push→runnerchỉ21main nếuđủgate. KhôngSQLcũ/restartconnectorlive.
+
+## Đã triển khai lịch báo cáo source-bound từ owner DM — 12/12/2026 10:19
+
+Commit **c4c3e60f49ff1e39e621bc06bd55a1540dcb75f4** đã push và remote khớp. Runner chỉ thêm **0021_dm_digest_origin.sql**; schema main0021. Assistant recreate dùng image **sha256:5f33db35d3925ff3fdaffbcc6f346283f1f5f810aa33a46ac5cdaaea4734bfce**, giữ named volumes/secrets. Connector Zalo giữ started_at16:52:53UTC, không restart/mất phiên. LAN `/health`200/statusok; assistant/postgres/zalo healthy; digest heartbeat6giây; migration max21; activeDMgrant0, enabled schedule0, publication queue0. Không tự bật quyền/lịch hoặc gửi Zalo thật.
+
+Owner DM command rõ như “Mỗi ngày lúc 08:00 báo tôi tình hình dự án [tên]” được parse bằng server directory, tạo canonical schedule tắt và ack trong transaction/savepoint. Lịch giữ event FK, access revision, nguồn content hash và TTL. Web bắt buộc xem trước và consent riêng trước bật; UI nêu UID, account, project, kỳ, timezone, quiet hours,3 lần kế tiếp, hạn lưu tin gốc và cảnh báo lịch còn phụ thuộc quyền. Chặn đổi nội dung tin gốc, revoke/featureoff/retention/source delete; cascade schedule→run→report. Lịch Web tạo trực tiếp vẫn độc lập. Unknown không retry, không nhận lệnh từ group/customer.
+
+Full **302/302 PASS372.189s**; focused11/11PASS22.992s trước hai negative cases đã được gom vào full; parser8/8PASS0.009s; RuffF/I và format đạt. Synthetic fixture/browser đã teardown đúng:3containers/3volumes/network, tab đóng, viewport reset. UAT1920×1080: DM signed→schedule off→Web review→confirm→enabled; screenshot cho thấy nội dung dễ đọc sau chỉnh hạn lưu/quiet và checkbox gap. UAT390×844: `scrollWidth=375`, không overflow. Fake bridge/provider là synthetic, chưa nghiệm thu live Zalo private digest.
+
+Hai untracked operator cũ `package-pormpt-no-commit/` và skill cache vẫn giữ ngoài Git. Không gọi toàn bộ product complete: research public opt-in, backup/restore, retention acceptance toàn hệ thống và live private UAT còn mở. Next slice là audit UI/logic các màn còn lại và bổ sung natural-language reminders/research theo cùng approval/privacy gates; acquire lease trước sửa, không tạo worker/supervisor trùng.
