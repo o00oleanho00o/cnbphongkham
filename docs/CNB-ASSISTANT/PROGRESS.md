@@ -1,6 +1,6 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **cb9aa41f** đã push và triển khai; đã sửa nhắc hẹn, mobile form và quyền tạo việc theo từng tin trong AI Chat. Main có chẩn đoán chat riêng, nháp câu hỏi từ DM và lịch báo cáo tạo từ owner DM. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **5906b299** đã push và triển khai; Cần duyệt đã có nội dung, bằng chứng, lịch sử và thao tác trên dữ liệu canonical. Image main **a75241f7**; full mới nhất **318/318 PASS**. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
@@ -11,7 +11,7 @@ Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Ch
 | E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng, một lượt hỏi tiếp và nháp từ DM đã triển khai; engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
 | G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest source-bound đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
-| H Integration | full cuối310/310 PASS366.670s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
+| H Integration | full cuối318/318 PASS379.688s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -656,3 +656,11 @@ Full mới **318/318 PASS,379.688s**; focused **8/8 PASS,6.282s**. Focused đầ
 Browser fixture cnb-inbox-ui-check8092 dùng backend/DB thật, không connector hoặc Model thật: mở đúng dòng2 tài liệu→duyệt fact; task reported_done→đọc lịch sử→chủ xác nhận completed; observation→intake→đọc UID/timestamp/tin gốc→assessing→accepted; claim không rõ task→bỏ qua có lý do. Reload và lọc lịch sử giữ trạng thái. Đối chiếu DB:1factconfirmed,1taskcompleted,1assessmenttaskopen,3inboxresolved và1dismissed. Không phát sinh gửi ngoài. Keyboard Enter mở mục và focus vào heading chi tiết. Năm viewport1920×1080/1440×900/1280×720/1024×768/390×844 không tràn document (1920/1440/1265/1009/375); consoleerrors[], screenshotdesktop/mobile đã xem.
 
 Fixture đã teardown đúng hai containers/hai volumes/network; tab35/36 đóng và viewport reset. Main vẫncb9aa41f/schema0021/image92ff649a tại checkpoint, không thay quyền thật hoặc restart connector. Next: commit/push đơn vị đã kiểm, recreate riêng assistant, health/heartbeat/0grants/0schedules/0queue, lưu SHA/image rồi releaselease. MyDay navigation/research/backup-restore/retention tổng thể và live private UAT còn mở; không gọi toàn sản phẩm complete.
+
+## Đã triển khai Cần duyệt và kiểm lại AgentTest — 12/12/2026 14:30
+
+Feature **5906b299be0c9a051586dc3dbe11fe7d33eb64a0** đã commit/push, remote feat/cnb-assistant khớp. Chỉ recreate assistant với image **sha256:a75241f7c5bff81f5b2f39dc9a7b7ed731dd4aca85d4c39e32bb7d815f745889**; không migration mới, schema vẫn0021. LANhealth200/statusok; assistant/postgres/zalo đềuhealthy. Connector giữ started_at **2026-12-11T16:52:53.609265808Z** và phiên đăng nhập. DB:0activeDMgrant,0enabled_digest_schedule,0publicationqueue. Reminder heartbeat2giây/digest1giây, last_error_code=null. Đã kiểm bundle đang phục vụ chứa panel Nội dung và bằng chứng và code trong container nhận đúng intent giới thiệu có mention/xuống dòng.
+
+Kiểm live được user cho phép trong AgentTest: chọn tài khoản từ danh sách @mention, gửi một câu hỏi giới thiệu lúc14:28; phía Zalo nhận câu giới thiệu đúng, metadata provider_sent lúc07:28:51UTC sau nhận2,8giây. Không thay quyền, không gửi nhóm khác hoặc tạo lịch/việc thật; không ghi UID/transcript/screenshot thật vàoGit. Đoạn lỗi22:25 ngày11/12 là trước hotfix. Tài liệu riêng vẫn cần luồng AIChat hoặc chat riêng đã cấp quyền; không tự công bố ra nhóm.
+
+Full318/318PASS379.688s, focusedInbox8/8PASS6.282s và browser5viewport ở checkpoint trước là bằng chứng của đúng slice này; sau đó chỉ sửaCSS/docs. Không gọi smoke rollout là rerun full. Fixture/tabs tạm đã dọn; không còn test process. Hai thư mục operator untracked giữ ngoàiGit. Nextatomic: điều hướng và loading/error/retry MyDay khi scope toàn workspace; sau đó research công khai opt-in, backup/restore/retention toàn bộ và live private UAT. Supervisor44f0987f-4df6-4ba4-8c33-90be1a96bed9 tiếp tục hữu ích; acquire/renew lease trước sửa, không tạo worker trùng, không mergebase/forcepush.
