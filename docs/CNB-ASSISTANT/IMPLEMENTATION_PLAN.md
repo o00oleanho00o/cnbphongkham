@@ -31,3 +31,13 @@ Optional Codex 30-minute supervisor (only actual supported scheduler and explici
 
 ## Completion rule
 If a release cannot fully pass due to environment or credentials, keep status partial/blocked, continue independent tasks, record exact operator action. No fake UI, unverified live results, claimed all-night execution, or invented test counts. Definition of done includes secure scope, correct state transitions, meaningful failure modes, source provenance, and usable Web workflows.
+## Kế hoạch tiếp tục sau nghiên cứu Web — 12/12/2026
+
+- [x] Nghiên cứu Web công khai có xác nhận, nguồn độc lập và thao tác xóa: đã triển khai schema0022, full338tests và browser fixture đã ghi TEST_REPORT.
+- [x] Nhận diện đề xuất nghiên cứu từ lời owner: parser thuần và negative journeys đã kiểm; chưa nối runtime, không coi là chức năng Zalo đã dùng được.
+- [ ] Nối owner DM → canonical research draft + ack trong một transaction; provenance từ tin gốc, kiểm quyền/retention, replay/crash, không Model/network trước xác nhận.
+- [ ] Web mở đúng nháp trong dự án của DM, chỉnh câu tìm và consent từng lượt; confirm/search/read/save giữ origin gates. Kiểm real PostgreSQL và browser trước migration/rollout.
+- [ ] Tiếp tục audit Con người/UID/nhóm, nhiệm vụ/lịch, thảo luận và hỏi người khác; bổ sung case hỏi đáp theo các ranh giới quyền đã thống nhất.
+- [ ] Nghiệm thu backup/restore, retention toàn hệ thống và live private UAT khi chủ đã cấp quyền. Không tự cấp quyền thay chủ.
+
+Ownership vẫn tuần tự: Lead sở hữu research_intents.py/tests; khi chuyển sang integration, Lead sở hữu migration kế tiếp, PublicResearch, OwnerDM, ResearchPage và tests trong cùng lease. Không worker/chat song song trên cùng file. Không bắt đầu migration hoặc thay runtime trước khi khóa hợp đồng origin/review ở ADR và có test cho hành trình.
