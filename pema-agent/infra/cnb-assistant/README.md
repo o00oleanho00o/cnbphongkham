@@ -178,3 +178,19 @@ Mở **Thiết lập trợ lý → Chat riêng Zalo với bạn → Kiểm tra c
 Chưa có nick thì mở Con người để chọn/xác minh từ danh bạ hoặc nhóm. Quyền đang tắt thì tích đồng ý và **Bật chat riêng & đồng bộ**. Kết nối lỗi thì mở Tài khoản Zalo để đăng nhập/kết nối lại. Quyền đã bật nhưng UID chưa đồng bộ thì bấm **Đồng bộ quyền đã lưu**; thao tác này giữ nguyên hạn và phiên bản quyền, tránh chặn các nhắc/báo riêng đang chờ chỉ vì gia hạn để thử lại. Khi đủ điều kiện, nhắn trực tiếp “Xin chào” từ đúng nick chủ tới nick trợ lý, không cần @ hay chọn dự án, rồi kiểm tra lại.
 
 Ô đồng ý bỏ tick sau khi lưu vẫn giữ nguyên quyền đã lưu ở bước1. **Tắt chat riêng** là thao tác dừng quyền; ngay cả khi connector offline, server vẫn lưu tắt và chặn yêu cầu mới, phần chưa đồng bộ được hiển thị riêng. Kết quả Zalo đã nhận yêu cầu trả lời không xác nhận đã giao hoặc đọc; unknown cần kiểm tra hội thoại trước khi gửi lại. Chẩn đoán chỉ có metadata, không hiển thị nội dung tin, API key hoặc phiên đăng nhập; tin hết retention/đã xóa và lần cấp quyền cũ không xuất hiện thành tin thử mới.
+
+## Nhờ hỏi một người từ chat Zalo riêng
+
+Sau khi xác minh nick chủ và bật quyền chat riêng, bạn có thể nhắn:
+
+`Hỏi [tên hồ sơ người] trong nhóm [tên nhóm]: [câu hỏi nguyên văn]`
+
+Mặc định kết quả lưu Web. Muốn báo vào chính chat riêng đang dùng, nhắn:
+
+`Hỏi [tên hồ sơ người] trong nhóm [tên nhóm] rồi báo tôi: [câu hỏi nguyên văn]`
+
+Trợ lý chỉ soạn nháp, không gửi ngay. Mở **Hỏi & theo dõi**, bật bộ theo dõi nếu đang tắt, kiểm tra đúng UID/tài khoản/nhóm/nội dung và nơi nhận kết quả, rồi tích xác nhận và duyệt gửi. Nháp từ DM có nhãn nguồn chat riêng, hạn chờ mặc định1giờ từ lúc tạo; nháp giữ theo thời hạn lưu tin gốc. Người được hỏi phản hồi bằng mã ở đầu tin như hướng dẫn đã có. Kết quả vẫn là claim có nguồn, không tự hoàn tất việc.
+
+Tên người lấy từ hồ sơ Con người đã liên kết UID, nhóm phải thuộc cùng tài khoản Zalo với chat riêng và đã cho phép tiếp nhận+trả lời. Trùng tên hoặc nhiều UID thì trợ lý hỏi lại; bạn chọn đúng người trên Web hoặc dùng `UID [mã đã xác minh]` thay tên. UID phải khớp nguyên vẹn, không tự đổi hoa/thường. Không tự đoán từ tên hiển thị. Thiếu nhóm/câu hỏi, phủ định, ví dụ, câu hỏi cách dùng hoặc hẹn gửi tương lai không tạo nháp. Đây là lệnh rõ từ tin hiện tại; chưa xử lý đối thoại nhiều lượt để tự bổ sung người/nhóm còn thiếu.
+
+Chọn “rồi báo tôi” cần quyền chat riêng bao phủ hạn chờ cộng15phút và retention đủ hạn. Nếu chưa đủ, không tạo một phần hoặc tự đổi sang Web; mở Web chọn cách nhận phù hợp. Đổi/thu hồi quyền, tắt server DM, xóa tin gốc hoặc hết hạn sẽ chặn gửi/đọc nội dung phụ thuộc. Không tự bật grant/cases hoặc gửi DM nhân viên. Dùng build migrate rồi recreate assistant, không cần migration mới sau0020; giữ volumes và phiên Zalo.

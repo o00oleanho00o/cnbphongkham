@@ -107,6 +107,8 @@ class Publications:
     async def origin_on(self, conn, actor, row, *, lock=False):
         if not row.get("origin_event_id"):
             return None
+        if not getattr(self.plugin.ctx, "config", {}).get("owner_dm_enabled", False):
+            raise CnbError(409, "Chat riêng của chủ đang tắt trên server; bản nháp từ tin riêng đã dừng.")
         events = await self.rows(
             conn,
             """SELECT conversation_id,sender_id,received_at,body FROM agent_rt.cnb_event
@@ -263,7 +265,8 @@ class Publications:
             )
             if linked:
                 raise CnbError(
-                    409, "Câu hỏi theo dõi giữ nguyên người, nhóm và mã đối chiếu. Hủy trao đổi rồi tạo mới để sửa."
+                    409,
+                    "Câu hỏi theo dõi giữ nguyên người, nhóm và mã đối chiếu. Hủy trao đổi rồi tạo mới để sửa.",
                 )
             self.editable(row, values["revision"])
             await self.origin_on(conn, actor, row)

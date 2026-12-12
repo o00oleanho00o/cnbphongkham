@@ -17,6 +17,8 @@ from .owner_commands import ANNOUNCE, COMMAND, NAMED_ANNOUNCE, OwnerCommands
 from .project_briefs import ProjectBriefs
 from .publication_intents import publication_request
 from .publications import Publications
+from .question_drafts import QuestionDrafts
+from .question_intents import question_request
 from .report_intents import report_request
 from .reports import ReportService
 
@@ -88,14 +90,17 @@ class OwnerDM:
         citations = []
         project_refs = []
         report_refs = []
-        command = bool(COMMAND.search(row["body"]))
-        announce = bool(
+        question_command = question_request(row["body"])
+        command = not question_command and bool(COMMAND.search(row["body"]))
+        announce = not question_command and bool(
             ANNOUNCE.search(row["body"])
             or NAMED_ANNOUNCE.search(row["body"])
             or publication_request(row["body"])
         )
         publication_draft_id = None
-        if announce:
+        if question_command:
+            answer = "Mình chỉ soạn nháp câu hỏi để bạn duyệt trên Web → Hỏi & theo dõi; chưa gửi câu hỏi."
+        elif announce:
             answer = "Để thông báo ngay trong nhóm, bạn mở đúng nhóm rồi @ mình và ghi “nhắc mọi người …”. Mình chưa gửi sang nhóm nào từ chat riêng này."
             if Publications(self.plugin).enabled():
                 answer = "Bạn muốn gửi lên nhóm nào và nội dung gì? Ghi “Nhắc lên nhóm [tên nhóm]: [nội dung]” để tạo bản nháp, rồi duyệt trên Web → Gửi lên nhóm. Mình chưa gửi tin lên nhóm."
@@ -168,7 +173,15 @@ class OwnerDM:
             if not self.valid(row, current):
                 await self.cancel(conn, row["event_id"])
                 return {"status": "canceled"}
-            if announce and publication_request(row["body"]) and Publications(self.plugin).enabled():
+            if question_command:
+                try:
+                    async with conn.begin_nested():
+                        draft = await QuestionDrafts(self.plugin).prepare_on(conn, actor, row, current)
+                    answer = draft.get("clarify") or draft["text"]
+                    publication_draft_id = draft.get("id")
+                except CnbError as err:
+                    answer = str(err) + " Mình chưa tạo hoặc gửi câu hỏi. Kiểm tra Hỏi & theo dõi trên Web."
+            elif announce and publication_request(row["body"]) and Publications(self.plugin).enabled():
                 draft = await Publications(self.plugin).draft_from_dm_on(conn, actor, row, current)
                 answer = draft.get("clarify") or draft["text"]
                 publication_draft_id = draft.get("id")

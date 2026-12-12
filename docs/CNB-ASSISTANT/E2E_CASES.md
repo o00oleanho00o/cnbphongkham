@@ -154,3 +154,19 @@ Kiểm tra khởi đầu trên AgentTest thật ngày 12/12/2026: chuỗi `@Tên
 | S07 | Unauthenticated/CHAT-only/customer bị từ chối; owner khác không có danh tính hoặc account discovery. Sai account/thiếu một trong hai allowlist/strict mode không báo đồng bộ đủ. |
 
 Tự động: bảy PostgreSQL cases trong `owner_diagnostics_cases.py`. Browser sử dụng fixture riêng với bridge/provider giả, cùng API/DB/worker/connector thật; không phải nghiệm thu DM thật của chủ. Kiểm tra1920×1080 và bốn kích thước phụ, screenshot desktop/mobile, loading/error/persistence và không có lỗi console.
+
+## U01–U09 — Nhờ hỏi người khác từ DM của chủ
+
+| Case | Luồng và kết quả |
+|---|---|
+| U01 | “Hỏi [tên người] trong nhóm [tên nhóm]: [câu hỏi]” → một canonical question/publication nháp + ack DM cùng transaction. Chưa duyệt không GROUP, không private retrieval/model hoặc task từ câu hỏi nguyên văn. |
+| U02 | Thêm “rồi báo tôi” trước dấu hai chấm → chọn chính UID chủ hiện tại, đủ grant/retention; Web preview tách người/nhóm hỏi và nơi báo riêng. Duyệt → GROUP → phản hồi đúng mã/UID → nguồn và một USER report. |
+| U03 | Nhóm phải đúng account của DM và được duyệt; tên người trùng/nhiều UID hoặc UID chưa xác minh → hỏi lại. UID opaque khớp nguyên vẹn, sai hoa/thường không tự sửa; không fuzzy hoặc model chọn quyền. |
+| U04 | Phủ định/ví dụ/trích dẫn/hẹn tương lai/thiếu nhóm hoặc dấu phân cách → không tạo nháp. “Tôi muốn hỏi về tài liệu” tiếp tục chat riêng bình thường. |
+| U05 | Engine off vẫn giữ nháp từ DM, không bật cases; preview/approval/send bị chặn đến khi chủ bật trên Web. Feature off không tạo nháp. |
+| U06 | Xóa DM gốc cascade publication/question/private report. Đổi/revoke grant hoặc tắt owner_dm server sau stage → không byte gửi; read/result phụ thuộc cũng bị chặn. |
+| U07 | Grant hoặc retention quá ngắn → rollback cả question/publication, chỉ trả lời làm rõ, không âm thầm fallback Web. Retention mọi bản dẫn xuất không vượt tin DM. |
+| U08 | Crash trước ack → rollback nháp; worker mới xử lý một lần. Callback replay cùng provider messageID không tăng question hoặc gửi. Hai tin mới là hai ý định riêng, vẫn chịu budget chung. |
+| U09 | 1920×1080: DM → nháp khi cases off → bật rõ trên Web → review đúng UID/nhóm/private destination → duyệt → nguồn → reload. Mobile và bốn viewport không overflow; không có lỗi console. |
+
+Tự động: bốn pure parser tests và chín PostgreSQL journeys trong `dm_question_cases.py`; snapshot cuối ghi trong TEST_REPORT. Protocol/browser dùng bridge/provider giả: đúng1GROUP +2USER (ack và báo nguồn),0modelcalls; restart/replay giữ nguyên. Không có live owner DM/grant/send trong đợt nghiệm thu này.

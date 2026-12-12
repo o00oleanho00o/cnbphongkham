@@ -104,6 +104,8 @@ class GroupQuestions:
         }
 
     async def valid_on(self, conn, actor, row, *, lock=False):
+        publication = await self.publications.row_on(conn, actor, row["publication_id"])
+        await self.publications.origin_on(conn, actor, publication, lock=lock)
         target = await self.publications.target_on(conn, actor, row["conversation_id"])
         recipient = await self.recipient_on(conn, actor, target, row["recipient_identity_id"], lock=lock)
         if (
@@ -180,7 +182,16 @@ class GroupQuestions:
         )
 
     async def create(self, actor, values, *, parent_id=None, parent_revision=None):
-        await self.require_runtime()
+        async with self.plugin.db.engine.begin() as conn:
+            return await self.create_on(
+                conn, actor, values, parent_id=parent_id, parent_revision=parent_revision
+            )
+
+    async def create_on(self, conn, actor, values, *, parent_id=None, parent_revision=None, origin=None):
+        if origin is None:
+            await self.require_runtime()
+        elif not self.enabled() or parent_id:
+            raise CnbError(409, "Soạn câu hỏi từ chat riêng chưa được bật cho yêu cầu này.")
         question = values["question"].strip()
         if not 1 <= len(question) <= 600 or not 15 <= values["wait_minutes"] <= 1440:
             raise CnbError(422, "Câu hỏi cần 1–600 ký tự; thời gian chờ từ 15 phút đến 1 ngày.")
@@ -190,147 +201,172 @@ class GroupQuestions:
                     **values,
                     "question": question,
                     **({"parent_id": parent_id, "parent_revision": parent_revision} if parent_id else {}),
+                    **(
+                        {"origin_event_id": origin["event_id"], "origin_access_revision": origin["revision"]}
+                        if origin
+                        else {}
+                    ),
                 },
                 sort_keys=True,
             ).encode()
         ).hexdigest()
-        async with self.plugin.db.engine.begin() as conn:
-            await ProjectBriefs(self.plugin).owner_on(actor, conn)
-            await conn.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
-                {"key": f"{self.plugin.tenant}:{self.plugin.agent}:group-questions"},
-            )
-            old = await self.publications.rows(
+        await ProjectBriefs(self.plugin).owner_on(actor, conn)
+        await conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+            {"key": f"{self.plugin.tenant}:{self.plugin.agent}:group-questions"},
+        )
+        old = await self.publications.rows(
+            conn,
+            """SELECT q.*,p.public_text,p.revision publication_revision FROM agent_rt.cnb_group_question q JOIN agent_rt.cnb_publication p
+            ON (p.tenant_id,p.agent,p.id)=(q.tenant_id,q.agent,q.publication_id)
+            WHERE q.tenant_id=:tenant AND q.agent=:agent AND q.owner_subject=:owner AND q.request_key=:key""",
+            {"owner": actor.subject, "key": values["request_key"]},
+        )
+        if old:
+            previous = old[0]
+            # A retry must carry the same business request, never silently reuse another draft.
+            if (
+                previous["conversation_id"] != values["conversation_id"]
+                or previous["recipient_identity_id"] != values["identity_id"]
+                or previous["request_digest"] != digest
+            ):
+                raise CnbError(409, "Mã yêu cầu đã dùng cho trao đổi khác. Tải lại trước khi tạo mới.")
+            return {
+                "id": previous["id"],
+                "publication_id": previous["publication_id"],
+                "publication_revision": previous["publication_revision"],
+                "duplicate": True,
+            }
+        parent = None
+        parent_hash = None
+        if parent_id:
+            parent = await self.row_on(conn, actor, parent_id)
+            if parent["revision"] != parent_revision:
+                raise CnbError(409, "Phản hồi trước đã đổi. Đọc lại nguồn trước khi hỏi tiếp.")
+            parent_hash = await self.parent_source_on(conn, actor, parent)
+            siblings = await self.publications.rows(
                 conn,
-                """SELECT q.*,p.public_text,p.revision publication_revision FROM agent_rt.cnb_group_question q JOIN agent_rt.cnb_publication p
-                ON (p.tenant_id,p.agent,p.id)=(q.tenant_id,q.agent,q.publication_id)
-                WHERE q.tenant_id=:tenant AND q.agent=:agent AND q.owner_subject=:owner AND q.request_key=:key""",
-                {"owner": actor.subject, "key": values["request_key"]},
+                "SELECT id FROM agent_rt.cnb_group_question WHERE tenant_id=:tenant AND agent=:agent AND parent_question_id=:parent",
+                {"parent": parent_id},
             )
-            if old:
-                previous = old[0]
-                # A retry must carry the same business request, never silently reuse another draft.
-                if (
-                    previous["conversation_id"] != values["conversation_id"]
-                    or previous["recipient_identity_id"] != values["identity_id"]
-                    or previous["request_digest"] != digest
-                ):
-                    raise CnbError(409, "Mã yêu cầu đã dùng cho trao đổi khác. Tải lại trước khi tạo mới.")
-                return {
-                    "id": previous["id"],
-                    "publication_id": previous["publication_id"],
-                    "publication_revision": previous["publication_revision"],
-                    "duplicate": True,
-                }
-            parent = None
-            parent_hash = None
-            if parent_id:
-                parent = await self.row_on(conn, actor, parent_id)
-                if parent["revision"] != parent_revision:
-                    raise CnbError(409, "Phản hồi trước đã đổi. Đọc lại nguồn trước khi hỏi tiếp.")
-                parent_hash = await self.parent_source_on(conn, actor, parent)
-                siblings = await self.publications.rows(
-                    conn,
-                    "SELECT id FROM agent_rt.cnb_group_question WHERE tenant_id=:tenant AND agent=:agent AND parent_question_id=:parent",
-                    {"parent": parent_id},
+            if siblings:
+                raise CnbError(
+                    409,
+                    "Trao đổi này đã có câu hỏi tiếp. Mở lịch sử để xem; không tạo vòng hoặc nhánh mới.",
                 )
-                if siblings:
-                    raise CnbError(
-                        409,
-                        "Trao đổi này đã có câu hỏi tiếp. Mở lịch sử để xem; không tạo vòng hoặc nhánh mới.",
-                    )
-                if (
-                    parent["conversation_id"] != values["conversation_id"]
-                    or parent["recipient_identity_id"] != values["identity_id"]
-                ):
-                    raise CnbError(409, "Câu hỏi tiếp phải giữ đúng người và nhóm của trao đổi trước.")
-            target = await self.publications.target_on(conn, actor, values["conversation_id"])
-            identity = await self.recipient_on(conn, actor, target, values["identity_id"])
-            counts = await self.publications.rows(
-                conn,
-                """SELECT count(*) FILTER(WHERE status IN ('pending','waiting')) live,
-                count(*) FILTER(WHERE recipient_identity_id=:identity AND created_at>:day) recent
-                FROM agent_rt.cnb_group_question WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner""",
-                {"owner": actor.subject, "identity": identity["id"], "day": self.clock() - timedelta(days=1)},
-            )
-            if counts[0]["live"] >= 20 or counts[0]["recent"] >= 2:
-                raise CnbError(409, "Đã đạt giới hạn 20 trao đổi đang mở hoặc 2 câu hỏi/người trong 24 giờ.")
-            now = self.clock()
-            qid, code = uuid.uuid4().hex, secrets.token_hex(4).upper()
-            public_text = published_question(re.sub(r"[\r\n]+", " ", identity["name"]), question, code)
-            made = await self.publications.draft_on(
+            if (
+                parent["conversation_id"] != values["conversation_id"]
+                or parent["recipient_identity_id"] != values["identity_id"]
+            ):
+                raise CnbError(409, "Câu hỏi tiếp phải giữ đúng người và nhóm của trao đổi trước.")
+        target = await self.publications.target_on(conn, actor, values["conversation_id"])
+        if origin:
+            await self.publications.origin_on(
                 conn,
                 actor,
-                {
-                    "conversation_id": target["id"],
-                    "public_text": public_text,
-                    "request_key": "question:" + qid,
-                },
+                {"origin_event_id": origin["event_id"], "origin_access_revision": origin["revision"]},
+                lock=True,
             )
-            deadline = now + timedelta(minutes=values["wait_minutes"])
-            if parent and deadline > parent["created_at"] + timedelta(days=2):
-                raise CnbError(422, "Hạn chờ câu hỏi tiếp phải nằm trong 48 giờ từ câu hỏi đầu tiên.")
-            if (
-                parent
-                and deadline + timedelta(minutes=15 if values.get("result_route") == "zalo" else 0)
-                > parent["retain_until"]
-            ):
-                raise CnbError(
-                    409, "Thời hạn lưu trao đổi trước không đủ cho hạn chờ mới. Chọn thời gian chờ ngắn hơn."
-                )
+            if target["channel"] != origin["channel"]:
+                raise CnbError(409, "Nhóm phải thuộc cùng tài khoản Zalo với chat riêng hiện tại.")
+        identity = await self.recipient_on(conn, actor, target, values["identity_id"])
+        counts = await self.publications.rows(
+            conn,
+            """SELECT count(*) FILTER(WHERE status IN ('pending','waiting')) live,
+            count(*) FILTER(WHERE recipient_identity_id=:identity AND created_at>:day) recent
+            FROM agent_rt.cnb_group_question WHERE tenant_id=:tenant AND agent=:agent AND owner_subject=:owner""",
+            {"owner": actor.subject, "identity": identity["id"], "day": self.clock() - timedelta(days=1)},
+        )
+        if counts[0]["live"] >= 20 or counts[0]["recent"] >= 2:
+            raise CnbError(409, "Đã đạt giới hạn 20 trao đổi đang mở hoặc 2 câu hỏi/người trong 24 giờ.")
+        now = self.clock()
+        qid, code = uuid.uuid4().hex, secrets.token_hex(4).upper()
+        public_text = published_question(re.sub(r"[\r\n]+", " ", identity["name"]), question, code)
+        made = await self.publications.draft_on(
+            conn,
+            actor,
+            {
+                "conversation_id": target["id"],
+                "public_text": public_text,
+                "request_key": "question:" + qid,
+            },
+            origin=origin,
+        )
+        deadline = now + timedelta(minutes=values["wait_minutes"])
+        retain = now + timedelta(days=target["retention_days"])
+        if parent:
+            retain = min(retain, parent["retain_until"])
+        if origin:
+            retain = min(retain, origin["received_at"] + timedelta(days=origin["retention_days"]))
+        if (
+            origin
+            and deadline + timedelta(minutes=15 if values.get("result_route") == "zalo" else 0) > retain
+        ):
+            raise CnbError(
+                409,
+                "Thời hạn lưu tin gốc không đủ cho hạn chờ và báo kết quả. Tạo câu hỏi mới trên Web với hạn phù hợp.",
+            )
+        if parent and deadline > parent["created_at"] + timedelta(days=2):
+            raise CnbError(422, "Hạn chờ câu hỏi tiếp phải nằm trong 48 giờ từ câu hỏi đầu tiên.")
+        if (
+            parent
+            and deadline + timedelta(minutes=15 if values.get("result_route") == "zalo" else 0)
+            > parent["retain_until"]
+        ):
+            raise CnbError(
+                409, "Thời hạn lưu trao đổi trước không đủ cho hạn chờ mới. Chọn thời gian chờ ngắn hơn."
+            )
+        await conn.execute(
+            text("""INSERT INTO agent_rt.cnb_group_question
+            (tenant_id,agent,id,owner_subject,request_key,request_digest,project_id,conversation_id,conversation_revision,
+            project_revision,recipient_identity_id,identity_revision,publication_id,code,created_at,deadline,retain_until,
+            round_number,parent_question_id,parent_revision,parent_reply_event_id,parent_reply_hash)
+            VALUES(:tenant,:agent,:id,:owner,:key,:digest,:project,:conversation,:cr,:pr,:identity,:ir,:publication,:code,:at,:deadline,:retain,
+            :round,:parent,:parent_revision,:parent_event,:parent_hash)"""),
+            {
+                **self.scope,
+                "id": qid,
+                "owner": actor.subject,
+                "key": values["request_key"],
+                "digest": digest,
+                "project": target["project_id"],
+                "conversation": target["id"],
+                "cr": target["conversation_revision"],
+                "pr": target["project_revision"],
+                "identity": identity["id"],
+                "ir": identity["revision"],
+                "publication": made["id"],
+                "code": code,
+                "at": now,
+                "deadline": deadline,
+                "retain": retain,
+                "round": 2 if parent else 1,
+                "parent": parent_id,
+                "parent_revision": parent_revision,
+                "parent_event": parent["reply_event_id"] if parent else None,
+                "parent_hash": parent_hash,
+            },
+        )
+        await self.plugin._audit(conn, actor, "group_question.created", "group_question", qid)
+        if parent or origin:
             await conn.execute(
-                text("""INSERT INTO agent_rt.cnb_group_question
-                (tenant_id,agent,id,owner_subject,request_key,request_digest,project_id,conversation_id,conversation_revision,
-                project_revision,recipient_identity_id,identity_revision,publication_id,code,created_at,deadline,retain_until,
-                round_number,parent_question_id,parent_revision,parent_reply_event_id,parent_reply_hash)
-                VALUES(:tenant,:agent,:id,:owner,:key,:digest,:project,:conversation,:cr,:pr,:identity,:ir,:publication,:code,:at,:deadline,:retain,
-                :round,:parent,:parent_revision,:parent_event,:parent_hash)"""),
-                {
-                    **self.scope,
-                    "id": qid,
-                    "owner": actor.subject,
-                    "key": values["request_key"],
-                    "digest": digest,
-                    "project": target["project_id"],
-                    "conversation": target["id"],
-                    "cr": target["conversation_revision"],
-                    "pr": target["project_revision"],
-                    "identity": identity["id"],
-                    "ir": identity["revision"],
-                    "publication": made["id"],
-                    "code": code,
-                    "at": now,
-                    "deadline": deadline,
-                    "retain": min(now + timedelta(days=target["retention_days"]), parent["retain_until"])
-                    if parent
-                    else now + timedelta(days=target["retention_days"]),
-                    "round": 2 if parent else 1,
-                    "parent": parent_id,
-                    "parent_revision": parent_revision,
-                    "parent_event": parent["reply_event_id"] if parent else None,
-                    "parent_hash": parent_hash,
-                },
+                text(
+                    "UPDATE agent_rt.cnb_publication SET retain_until=least(retain_until,:retain) WHERE tenant_id=:tenant AND agent=:agent AND id=:id"
+                ),
+                {**self.scope, "id": made["id"], "retain": retain},
             )
-            await self.plugin._audit(conn, actor, "group_question.created", "group_question", qid)
-            if parent:
-                await conn.execute(
-                    text(
-                        "UPDATE agent_rt.cnb_publication SET retain_until=least(retain_until,:retain) WHERE tenant_id=:tenant AND agent=:agent AND id=:id"
-                    ),
-                    {**self.scope, "id": made["id"], "retain": parent["retain_until"]},
-                )
-            from .question_results import QuestionResults
+        from .question_results import QuestionResults
 
-            await QuestionResults(self.plugin, clock=self.clock).create_on(
-                conn, actor, qid, values, target, deadline
+        await QuestionResults(self.plugin, clock=self.clock).create_on(
+            conn, actor, qid, values, target, deadline
+        )
+        if parent or origin:
+            await conn.execute(
+                text(
+                    "UPDATE agent_rt.cnb_question_delivery SET retain_until=least(retain_until,:retain) WHERE tenant_id=:tenant AND agent=:agent AND question_id=:id"
+                ),
+                {**self.scope, "id": qid, "retain": retain},
             )
-            if parent:
-                await conn.execute(
-                    text(
-                        "UPDATE agent_rt.cnb_question_delivery SET retain_until=least(retain_until,:retain) WHERE tenant_id=:tenant AND agent=:agent AND question_id=:id"
-                    ),
-                    {**self.scope, "id": qid, "retain": parent["retain_until"]},
-                )
         return {"id": qid, "publication_id": made["id"], "publication_revision": 1, "duplicate": False}
 
     async def publication_guard_on(self, conn, actor, publication, *, lock=False):
@@ -444,6 +480,7 @@ class GroupQuestions:
                 conn,
                 """SELECT q.*,p.status publication_status,p.public_text,p.revision publication_revision,
                 c.title group_title,c.channel,c.thread_id,j.title project_title,n.name recipient_name,i.external_id recipient_uid,
+                p.origin_event_id IS NOT NULL from_owner_dm,
                 (SELECT child.id FROM agent_rt.cnb_group_question child WHERE child.tenant_id=q.tenant_id AND child.agent=q.agent AND child.parent_question_id=q.id) followup_id,
                 e.id answer_source_id,e.body<>'' answer_present,e.received_at answer_received_at,j.retention_days current_retention,
                 coalesce(d.status,'web_only') notification_status,coalesce(d.revision,0) notification_revision,

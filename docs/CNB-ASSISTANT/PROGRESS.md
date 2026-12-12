@@ -1,17 +1,17 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint mới nhất: 12/12/2026, migration0014, Asia/Ho_Chi_Minh. Các mục bên dưới là lịch sử theo từng lát cắt, không phải tất cả release đã hoàn tất.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0020**, LAN8091 healthy. Main đã có chẩn đoán chat riêng; nháp câu hỏi từ DM đang chốt kiểm chứng trước rollout. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
 | A Audit/contracts | audit và ADR ban đầu xong; tiếp tục kiểm chứng khi tích hợp | Lead |
-| B Deployment | local/LAN8091, migration0014 và auth độc lập healthy; backup/restore chưa kiểm chứng | Lead |
+| B Deployment | local/LAN8091, schema0020 và auth độc lập healthy; backup/restore toàn bộ chưa kiểm chứng | Lead |
 | C Zalo/identity | owner chung, UID/consent, discovery/onboarding; AgentTest giới thiệu/thông báo/ghi lịch đã live PASS, DM thật còn cần bật quyền/UAT | Lead |
 | D Second Brain | tài liệu riêng dùng ngay, locator/citations, optional batch review/correction/delete; hai transcript và Web/model thật đã kiểm; parser/consolidation còn thiếu | Lead |
-| E Work/cases | intake/task/reported_done/owner review/commitments; browser báo xong→report invalidated PASS; bounded cases còn thiếu | Lead |
+| E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng và một lượt hỏi tiếp đã triển khai; câu hỏi từ DM đang chốt, engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
-| G Jobs/reports | one-shot private reminders qua restart và private report invalidation; recurring digest, report delivery và publication workflow còn thiếu | Lead |
-| H Integration | full134/134 PASS81.139s, strict5/5 ở checkpoint trước; Web/model thật trả số việc đúng; private DM comparison mới synthetic PASS | Lead |
+| G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
+| H Integration | full cuối281/281 PASS342.822s gồm UID khớp nguyên vẹn; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -521,3 +521,26 @@ Feature **b941e14b7f70d3442940fc48b1bf437fa06851fc** đã push lên feat/cnb-ass
 Mở Thiết lập trợ lý → Chat riêng Zalo với bạn → Kiểm tra chat riêng. Quyền thật hiện chưa bật; chủ kiểm tra đúng UID rồi chủ động bật tại màn này nếu muốn dùng DM. Chẩn đoán không cần API key mới. Full268/268PASS314.135s, focused7/7PASS7.556s, finalDocker/TS/Vite/Ruff/diffcheckPASS; chỉ thay CSS và docs sau full backend. Fixture/tabs/viewport đã dọn, không có testworker/session còn chạy, hai untracked cũ được giữ. Không gửi Zalo thật ở đơn vị diagnostics.
 
 Điểm khôi phục hiện tại: schema0020 + b941e14b, không chạy lại SQL hoặc downgrade. Tác vụ kế tiếp: draft câu hỏi từ DM với disambiguation đúng UID/nhóm và chủ duyệt trên Web; lịch báo cáo từ câu lệnh rõ; research opt-in cùng SSRF/query/privacy budgets; backup/restore/retention tổng thể. Giữ owner singleton và audience boundary. Supervisor hiện hữu tiếp tục cùng automation44f0987f-4df6-4ba4-8c33-90be1a96bed9; release lease sau lưu/push checkpoint, lần sau acquire trước sửa, không tạo worker/chat trùng hoặc mergebase/forcepush.
+## WIP: soạn câu hỏi từ chat riêng — 12/12/2026 08:10
+
+Acquire lease trên main0020/ba53c587, chỉ hai untracked cũ. Đơn vị kế tiếp nhận lệnh rõ từ owner DM đã cấp quyền: “Hỏi [tên người] trong nhóm [tên nhóm]: [câu hỏi]”, hoặc thêm “rồi báo tôi” trước dấu hai chấm để chọn báo riêng trong bản duyệt. Resolve nhóm trong đúng account của DM và đúng mapping đã duyệt, người từ person/UID đã xác minh; trùng/thiếu hỏi lại, không fuzzy/LLM cấp quyền. Chỉ câu hỏi owner viết hiện tại được dùng, không history/private retrieval để viết ra nhóm. Chưa duyệt thì chưa gửi.
+
+Tái dùng canonical GroupQuestions/Publications/QuestionResults; refactor create_on để question+ack DM commit cùng transaction, publication giữ origin DM/grant revision/FK và retention. Không thêm schema hoặc shadow case. Lệnh DM có thể lưu nháp khi cases đang tắt nhưng không tự bật; preview/approval/send vẫn cần runtime và chủ duyệt trên Web. Mặc định chờ1giờ, kết quả Web; “rồi báo tôi” chọn chính UID owner của DM và grant phải đủ hạn+15phút, bản duyệt nêu rõ. Phủ định/trích dẫn/hỏi cách/lệnh hẹn tương lai không tạo nháp. Unknown không retry. Cần tests idempotency/crash/revoke/source delete/retention/wrong account/ambiguous person và browser1920 trước rollout. Main chưa đổi quyền/gửi tin.
+## DM question draft checkpoint — 12/12/2026 08:20
+
+Canonical create_on có origin DM/retention; QuestionDrafts resolve exact person hoặc UID trong cùng account/nhóm, OwnerDM lưu question+ack cùng transaction/savepoint. GroupQuestions đọc/send kiểm cả origin revision và nguồn; Publication origin hiện cũng fail closed khi server tắt owner_dm_enabled. Hỏi rõ có thể lưu nháp khi cases đang tắt nhưng preview/duyệt/gửi vẫn chặn; không tự bật engine. UI có nhãn nguồn chat riêng và mẫu câu. Không migration mới, main0020 chưa thay đổi.
+
+Group-question regression14/14PASS30.764s. Pure parser4/4PASS0.001s sau sửa2 lỗi recognizer thật: không nuốt “Tôi muốn hỏi về tài liệu”, từ chối “Sau10phút hỏi…”. Focused DM-question9 ban đầu8pass/1fail vì testcase dùng messageID mới cho ý định mới nhưng đòi replay idle; đã sửa replay dùng đúng provider messageID gốc, không sửa dedupe production. Focused rerun và full snapshot đang chạy; full73790 đã khởi động trước sửa assertion nên chưa dùng làm final bằng chứng. Candidate Docker/TS/Vite build đang thu kết quả; fixture cnb-dm-question-ui-check8092 PostgreSQL đã tạo, fakebridge/seed/browser pending. Chưa commit/deploy hoặc tự bật grant/send thật. Next collectfocused/build/full rồi E2E DM→draftWeb→duyệt→GROUP→reply→USER với fakeprovider, teardown và finalverification.
+## DM question E2E đã đạt; kiểm tra UID cuối — 12/12/2026 08:30
+
+Full sau sửa assertion replay: **281/281PASS238.440s**, focused DM9/9PASS14.039s và pure4/4PASS0.001s. Full snapshot cũ73790 có1fail do testcase dùng ID mới, không phải callback replay; đã supersede bằng full52670PASS. UAT browser/protocol realDB/worker/CaseEngine/scoped routes với fakeprovider:1USER ack khi nháp+casesoff, chủ bật engine/duyệt Web rồi1GROUP, đúngreply→1USER báo nguồn. Tổng3delivery,0modelcalls; recreateassistant/replay giữ3, DB1question/0queue. Web preview đúng UID/nhóm/account và đích riêng; reload đọc exact source, trạng thái provider_sent; 1920 và4viewport khôngoverflow(1905/1425/1265/1009/375), consoleerrors[], screenshotdesktop/mobile đã xem. Tab29closed/viewportreset; fixture cnb-dm-question-ui-check đã dọn3containers/3volumes/network. Main chưa đổi.
+
+Final review phát hiện UID selector đang casefold opaque ID; đã sửa sang khớp nguyên vẹn và thêm wrong-case UID vào negative journey. Full81972 đang chạy cho tree cuối; chưa claimPASS trước kết quả. Chỉ có thêm copy UI “bật trước khi duyệt gửi”, không thay canonical permission/model/external route. Final build47497 đang thu kết quả; Ruff F/I/format8files trước delta hai dòng này đạt. Không còn fixture hoặc testprocess khác; chờ full/build cuối rồi commit và recreateassistant khôngmigration/connectorrestart, health/counts vàpush. Không auto-grant/cases/liveDM. Hai untracked cũ giữ nguyên.
+
+## Nháp câu hỏi từ DM đã kiểm chứng — 12/12/2026 08:37
+
+Full cuối session81972 **281/281 PASS,342.822s**, gồm UID khớp nguyên vẹn và các negative journeys; thay thế full trước hardening281/281PASS238.440s. Group-question14/14PASS30.764s, focusedDM9/9PASS14.039s và parser4/4PASS0.001s là bằng chứng trước đó. RuffF/I cuối đạt; formatcheck ban đầu phát hiện một biểu thức UID cần gộp dòng, đã sửa chỉ whitespace rồi check8files đạt. Không thay logic sau full. Docker rebuild sau format exit0, image **sha256:0be462a1b013db54ef75494397bacbe623f680b399320cc37805bbb5ae61ebb5**, tái dùng lớp UI TypeScript/Vite đã kiểm của cùng UI source. Diffcheck đạt.
+
+UAT fixture/browser/protocol đã đạt trước thay đổi UID exact match: nháp khi engineoff→chủ bật trên Web→review UID/nhóm/account/nơi báo→duyệt→1GROUP→reply có nguồn→1USER report, cộng1USERack ban đầu. Tổng3deliveries/0modelcalls, restart/replay không tăng;5viewport gồm1920×1080 khôngoverflow, consoleerrors[], desktop/mobile đã xem. Fixture/tab/viewport đã dọn. Không coi fakeprovider là live owner DM UAT. Code chính thức đang chạy đã kiểm riêng nhận đúng intent mention+bạnlàai; metadata AgentTest ghi provider_sent giới thiệu06:44, không gửi thêm tin thật. Tin cũ22:25 trước bản sửa; plain text @Tên chưa chắc tạo mention.
+
+Không migration mới sau0020. Đơn vị sẵn sàng commit/push integration và recreate chỉassistant giữ volumes/secrets/connector. Không tự bật DMgrant/cases/lịch hoặc gửi thật. Main trước rollout0activeDMgrant/0enabledschedule/0publicationqueue. Còn scheduled commands/research opt-in/backup-restore-retention toàn bộ/live privateUAT; không gọi toàn bộ sản phẩm complete. Điểm khôi phục tiếp theo là ghi exactfeaturecommit/image/health/runtime/counts sau rollout, không chạy lại SQL cũ hoặc tạo supervisor trùng.
