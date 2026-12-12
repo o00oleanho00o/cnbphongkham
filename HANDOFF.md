@@ -1,3 +1,13 @@
+# Đọc trước — CNB Assistant, cập nhật12/12/2026
+
+Công việc hiện tại của chat này ở `C:\codex\general\cnbphongkham`, nhánh **feat/cnb-assistant**, base **3d37741d**; không chuyển sang dev theo các ghi chú Clinic cũ bên dưới. Đọc **[snapshot khôi phục CNB](docs/CNB-ASSISTANT/HANDOFF.md)**, [tiến độ](docs/CNB-ASSISTANT/PROGRESS.md) và [kiểm thử](docs/CNB-ASSISTANT/TEST_REPORT.md) trước khi sửa.
+
+Feature mới nhất **12109114** đã push/deploy, main **http://192.168.100.188:8091** schema **0024**, image **3e228e88**,370/370testsPASS. Lịch sử chat kiểm nguồn/quyền/retention và xử lý xóa đồng thời; Web chat toàn workspace vẫn là việc kế tiếp. Docker outage đãkhôiphục; connector cómốc started_at mới12/12, xem snapshot. Giữ một owner toànworkspace, không tự bật DM/lịch/gửiZalo. Không setup lại tài khoản, xóa secrets/volumes, mergebase hoặc forcepush.
+
+Kiểm lease `.local/cnb-assistant/coordinator-lease.json` trước khi bắt đầu; supervisor30phút hiện hữu, không worker/supervisor trùng. Snapshot CNB ghi đầy đủ lệnh phục hồi, kiểm thử, các untracked cần giữ và bước tiếp theo. Phần dưới là lịch sử Pema/Clinic, không phải trạng thái triển khai CNB hiện tại.
+
+---
+
 # HANDOFF — Pema Agent (clinic CSKH agent + CRM), repo `E:\Desktop\cnbphongkham` (old machine) and
 `C:\Users\phanx\Documents\Codex\2026-09-11\create-an-image-of\cnbphongkham` (fresh clone, 2026-10-04, **no U4**)
 

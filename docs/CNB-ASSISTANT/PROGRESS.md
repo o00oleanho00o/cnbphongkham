@@ -1,17 +1,17 @@
 # Tiến độ CNB Assistant
 
-Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: 12/12/2026, schema **0021**, LAN8091 healthy, feature **f7087ee1** đã push và triển khai; Hôm nay có số liệu đúng scope, projectchooser, paging, mở đúng task và recovery. Image main **0b64d81a**; full mới nhất **321/321 PASS**. Các checkpoint bên dưới là lịch sử; phần cuối ghi kết quả mới nhất. Toàn bộ sản phẩm vẫn chưa qua mọi gate.
+Base `3d37741d1bf45bdeb8f53c937a4bc09af6bf5d8b`; nhánh `feat/cnb-assistant`. Checkpoint hiện tại: **12/12/2026 khoảng19:16 Việt Nam**, schema **0024**, LAN8091 và3serviceshealthy, feature **12109114** đã push/deploy. Lịch sử chat kiểm nguồn/quyền/retention, kế thừa citations và không deadlock khi xóa nguồn. Image main **3e228e887db20593ab828a0866480ed1cbf559cdd678e6338ab5e37f210411ce**; full cuối **370/370 PASS477.140s**, focused11/11PASS20.658s; build/Ruff/browser5viewport đạt. Snapshot khôi phục và việc tiếp theo ở đầu HANDOFF.md; các checkpoint dưới đây là lịch sử. Web chat toàn workspace, backup/restore, retention toàn bộ và live private UAT còn mở.
 
 | Section | Trạng thái | Owner |
 |---|---|---|
 | A Audit/contracts | audit và ADR ban đầu xong; tiếp tục kiểm chứng khi tích hợp | Lead |
-| B Deployment | local/LAN8091, schema0021 và auth độc lập healthy; backup/restore toàn bộ chưa kiểm chứng | Lead |
+| B Deployment | local/LAN8091, schema0024 và auth độc lập healthy; Docker outage đã khôi phục, backup/restore toàn bộ chưa kiểm chứng | Lead |
 | C Zalo/identity | owner chung, UID/consent, discovery/onboarding; AgentTest giới thiệu/thông báo/ghi lịch đã live PASS, DM thật còn cần bật quyền/UAT | Lead |
 | D Second Brain | tài liệu riêng dùng ngay, locator/citations, optional batch review/correction/delete; hai transcript và Web/model thật đã kiểm; parser/consolidation còn thiếu | Lead |
 | E Work/cases | intake/task/reported_done/owner review/commitments; bounded hỏi nhóm, báo riêng, một lượt hỏi tiếp và nháp từ DM đã triển khai; engine do chủ bật | Lead |
 | F Dashboard | scope, history, nguồn/việc/chat, Reports đối chiếu1–4project và drilldown; năm viewport PASS cho slice đã kiểm, chưa phải toàn bộ màn | Lead |
 | G Jobs/reports | one-shot private reminders, publication có duyệt, báo kết quả riêng và recurring digest source-bound đã kiểm bằng fixture/restart; lịch thật vẫn mặc định tắt | Lead |
-| H Integration | full cuối321/321 PASS376.741s; AgentTest giới thiệu đã live kiểm; DM/digest thật chưa UAT | Lead |
+| H Integration | full cuối370/370 PASS477.140s; provenance focused11/browser5viewport đạt; AgentTest giới thiệu đã live kiểm ở checkpoint trước; DM/digest thật chưa UAT | Lead |
 
 Đã đọc 14 spec, AGENTS/AGENT và PB01. Không subagent được spawn vì toolset không có API. Xem AUDIT.md, ADR.md, TEST_REPORT.md.
 
@@ -790,3 +790,11 @@ Browser fixture port8092 dùng backend/PostgreSQL thật, Model giả và nguồ
 Trong lúc kiểm thử, Docker Desktop tựdừng làm mainLAN không truy cập được; đã mở lại Dockerẩn và start stack hiện hữu, khôngđổi secrets/volumes. Mainhealth200 và3servicehealthy trở lại. Connector đãrestart do outage, started_at mới **2026-12-12T12:02:11.262860603Z**; không được tiếp tục tuyên bố connector giữ mốc11/12. Có khoảnggiánđoạn, không đảm bảo thu đủ lịch sử. Main hiện vẫnschema0023/image ddb8e9c;0activeDMgrant/0enabledschedule/0publicationqueue. Không tự bật quyền hoặc gửi thêm tin thật. Bằng chứng AgentTest giới thiệu đúng14:28 ngày12/12 thuộc checkpoint trước; tin lỗi22:25 ngày11/12 thuộc bản cũ.
 
 Cần commit/push phần đãkiểm, runnerchỉ0024 vàrecreate riêngassistant; giữ connector saukhôiphục. Sau rollout cập nhật snapshot đầuHANDOFF và rootHANDOFF để phiênmới khỏi đọc nhầm trạng thái21. Bước tiếp ưu tiên Webchat toànworkspace với canonical scope/retention/citations rõ; sau đó UI/logic người/nhóm và các hành trình trợ lý đãliệt kê. Backup/restore, retention toàn bộ và liveownerDMUAT cònmở; không gọi sảnphẩm hoàn tất. Lease workspace-chat-1818 hiện hữu, không worker/supervisor trùng; bốnuntrackedoperator/generated cũ giữ ngoàiGit.
+
+## Đã triển khai0024 và bàn giao phục hồi — 12/12/2026,19:17 Việt Nam
+
+Feature **121091142517d5a84fd885f93341a288bbf6c13d** đãpush vàremoteđốichiếukhớp. Runner chỉ áp **0024_saved_chat_provenance.sql** lúc12:13:18.367517UTC;0023/0022giữmốc10:56/09:45UTC. Mainassistant image **sha256:3e228e887db20593ab828a0866480ed1cbf559cdd678e6338ab5e37f210411ce**, LANhealth200 và3serviceshealthy. Runtime role đọc project_refs thànhcông; ownerAPIunauth401. Trigger order đãxácnhận cnb_dm_source_delete→cnb_source_reports→cnb_z_chat_source_delete. Heartbeatreminder0giây/digest8giây ởsmoke,errorrỗng;0activeDMgrant/0enabledschedule/0publicationqueue. Đây là rollout smoke, không rerunfull.
+
+Connector giữ started_at mới sauDockeroutage **2026-12-12T12:02:11.262860603Z**, khôngrestart khirollout24. Healthkhôngchứngminh Zalođãthuđủtin; chưa liveUATsauoutage, khônggửithêmZalothật. APIbundle chưađăngnhập trả401đúngauth, khôngdùngnólàm authenticatedUIUAT. Fixture đãkiểm trêncùngimage vàsource; main chưađược chứngnhận authenticatedownerchatUAT. Full370/focused11/build/Ruff/browserCP01–CP11 làkếtquảtrướcrolloutđãghirõ; khônglogicthayđổisauthử.
+
+Đã thay snapshot cũschema21 ởđầu PROGRESS/HANDOFF/TEST_REPORT bằng trạngthái24, thêm pointer ởrootHANDOFF vàRESUME_PROMPT. Phiênmới đọcđầuHANDOFF CNB,gitstatus/log/remote,mainimage/schema/healthvàlease; khôngreset hoặc chạysetup. Việckếtiếp: Webchattoànworkspace trêncùngcanonicalstore vớiscope/retention/citationsrõ; backup/restore/retentiontoànbộ vàliveprivateUATcònmở. Khônggọi toàn sảnphẩmhoàntất. Còn4untrackedoperator/generatedđãliệtkê, khôngstage. Saupushcheckpointreleaseleaseworkspace-chat-1818; supervisorhiệnhữutiếptục, khôngworkersongtrùng.
